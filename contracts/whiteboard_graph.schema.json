@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://archprobe.local/contracts/whiteboard_graph.schema.json",
+  "title": "WhiteboardArchitectureGraph",
+  "description": "시스템 디자인 화이트보드 컴포넌트 및 통신 경로 상태 계약",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["scenario_id", "nodes", "edges"],
+  "properties": {
+    "scenario_id": {
+      "type": "string",
+      "minLength": 3
+    },
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "label", "kind", "redundant"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "label": { "type": "string", "minLength": 1 },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "CLIENT",
+              "GATEWAY",
+              "SERVICE",
+              "CACHE",
+              "DATABASE",
+              "QUEUE",
+              "EXTERNAL_API"
+            ]
+          },
+          "redundant": {
+            "type": "boolean",
+            "description": "멀티 인스턴스/레플리카/클러스터 구성 여부"
+          },
+          "x": {
+            "type": "number",
+            "description": "캔버스 X 좌표 (선택)"
+          },
+          "y": {
+            "type": "number",
+            "description": "캔버스 Y 좌표 (선택)"
+          }
+        }
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["from", "to", "call_mode", "has_timeout_or_cb"],
+        "properties": {
+          "from": { "type": "string", "minLength": 1 },
+          "to": { "type": "string", "minLength": 1 },
+          "call_mode": {
+            "type": "string",
+            "enum": ["SYNC", "ASYNC", "REPLICATION"]
+          },
+          "has_timeout_or_cb": {
+            "type": "boolean",
+            "description": "동기 호출 시 타임아웃 또는 서킷브레이커/폴백 명시 여부"
+          },
+          "label": {
+            "type": "string",
+            "description": "연결선 보조 설명 (선택)"
+          }
+        }
+      }
+    }
+  }
+}

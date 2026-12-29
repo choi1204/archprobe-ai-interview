@@ -1,0 +1,41 @@
+spring:
+  application:
+    name: archprobe-interview-gateway
+  ai:
+    openai:
+      # 기본값은 로컬 Basalt/vLLM OpenAI 호환 서버 (상용 API 사용 시 환경변수로 덮어쓰기)
+      base-url: ${ARCHPROBE_LLM_BASE_URL:http://127.0.0.1:8080}
+      api-key: ${ARCHPROBE_LLM_API_KEY:local}
+      chat:
+        options:
+          model: ${ARCHPROBE_LLM_MODEL:qwen4-heretic-ko}
+          temperature: 0.1
+    chat:
+      observations:
+        log-prompt: true
+        log-completion: true
+      client:
+        observations:
+          log-prompt: true
+          log-completion: true
+
+archprobe:
+  judge:
+    # deterministic: 오프라인/CI 테스트 기본값 (키 없이 즉시 실행)
+    # spring-ai: 실제 Spring AI ChatClient + Advisor 체인 호출 (실패 시 결정론적 루브릭 폴백)
+    mode: ${ARCHPROBE_JUDGE_MODE:deterministic}
+    max-schema-retries: 2
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  otlp:
+    tracing:
+      endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://localhost:3000/api/public/otel/v1/traces}
+      headers:
+        Authorization: ${LANGFUSE_OTEL_AUTH:}

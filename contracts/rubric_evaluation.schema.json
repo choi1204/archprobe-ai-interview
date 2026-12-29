@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://archprobe.local/contracts/rubric_evaluation.schema.json",
+  "title": "RubricEvaluationResult",
+  "description": "지원자의 구두 답변과 화이트보드 상태를 I1~I5 수직 깊이 및 E/A/S/U 근거 신뢰도로 판정하는 전용 Judge 출력 계약",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "scenario_id",
+    "stage",
+    "oral_depth",
+    "evidence_grade",
+    "bluffing_detected",
+    "satisfied_checkpoints",
+    "detected_gaps",
+    "next_probe_lens",
+    "stage_gate_passed",
+    "followup_question"
+  ],
+  "properties": {
+    "scenario_id": {
+      "type": "string",
+      "minLength": 3
+    },
+    "stage": {
+      "type": "string",
+      "enum": [
+        "REQUIREMENTS",
+        "API_CONTRACT",
+        "HIGH_LEVEL_DESIGN",
+        "DEEP_DIVE"
+      ]
+    },
+    "oral_depth": {
+      "type": "string",
+      "enum": ["I1", "I2", "I3", "I4", "I5"],
+      "description": "I1:경험/정의, I2:이유/제약, I3:내부 메커니즘, I4:실패 경계/관측/대안, I5:낯선 규모로의 전이"
+    },
+    "evidence_grade": {
+      "type": "string",
+      "enum": ["E", "A", "S", "U"],
+      "description": "E:직접 경험/명확 근거, A:인접 추론, S:학습/이론 수준, U:모름/근거 불명"
+    },
+    "bluffing_detected": {
+      "type": "boolean",
+      "description": "A/S/U 수준의 지식을 검증된 프로덕션 경험(E)이나 만능 해결책처럼 과장했을 때 true"
+    },
+    "satisfied_checkpoints": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "detected_gaps": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "next_probe_lens": {
+      "type": "string",
+      "enum": [
+        "ANCHOR",
+        "MECHANISM",
+        "PRINCIPLE",
+        "FAILURE",
+        "OPERATION",
+        "ALTERNATIVE",
+        "TRANSFER",
+        "CROSS_LAYER_CONSISTENCY"
+      ]
+    },
+    "stage_gate_passed": {
+      "type": "boolean"
+    },
+    "followup_question": {
+      "type": "string",
+      "minLength": 10
+    }
+  }
+}

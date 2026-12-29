@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://archprobe.local/contracts/expert_feedback.schema.json",
+  "title": "ExpertAlphaFeedback",
+  "description": "네카라쿠배 현직자 클로즈드 알파에서 수집하는 2종 구조화 피드백 계약 (학습셋 혼입 금지 홀드아웃 전용)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "feedback_id",
+    "session_id",
+    "scenario_id",
+    "reviewer_cohort",
+    "eval_only_holdout",
+    "turn_ratings",
+    "final_judgment_calibration"
+  ],
+  "properties": {
+    "feedback_id": { "type": "string", "minLength": 3 },
+    "session_id": { "type": "string", "minLength": 3 },
+    "scenario_id": { "type": "string", "minLength": 3 },
+    "reviewer_cohort": {
+      "type": "string",
+      "enum": ["BIGTECH_SENIOR_PEER", "SELF_CALIBRATION"]
+    },
+    "eval_only_holdout": {
+      "type": "boolean",
+      "const": true,
+      "description": "현직자 피드백 로그는 파인튜닝 학습에 절대 넣지 않고 평가 시험지로만 격리한다"
+    },
+    "turn_ratings": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["turn_index", "probe_quality"],
+        "properties": {
+          "turn_index": { "type": "integer", "minimum": 1 },
+          "probe_quality": {
+            "type": "string",
+            "enum": ["REALISTIC", "OFF_TARGET"]
+          },
+          "note": { "type": "string" }
+        }
+      }
+    },
+    "final_judgment_calibration": {
+      "type": "string",
+      "enum": ["AGREE", "TOO_LENIENT", "TOO_STRICT"]
+    }
+  }
+}

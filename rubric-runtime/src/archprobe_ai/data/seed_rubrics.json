@@ -1,0 +1,82 @@
+[
+  {
+    "scenario_id": "kr-coupon-burst-isolation",
+    "title": "선착순 800종 프로모션 쿠폰 발급 및 외부 의존성 장애 전파 격리",
+    "source_archetype": "국내 대형 커머스·핀테크 기술 블로그 프로모션 장애 격리 아키텍처",
+    "target_level": "Senior Backend (4~6년 차)",
+    "stages": {
+      "REQUIREMENTS": [
+        "피크 트래픽 규모(예: 6,000~10,000 RPS)와 허용 지연 시간(p99 < 300ms) 확정",
+        "초과 발급 0건(정합성 불변식)과 배너·상품 전시 지면 생존 우선순위 분리"
+      ],
+      "API_CONTRACT": [
+        "클라이언트 재시도 중복 발급을 막기 위한 멱등 키 또는(userId, couponId) 유니크 제약 정의",
+        "대기열/품절/일시 장애 시 HTTP 상태 코드와 폴백 응답 계약 분리"
+      ],
+      "HIGH_LEVEL_DESIGN": [
+        "수량 차감 경로(인메모리 원자 연산 또는 샤딩된 카운터)와 영속 원장 기록 경로 분리",
+        "외부 유저/혜택 API 동기 호출 구간의 서비스 레벨 서킷브레이커 및 스레드 풀 격리"
+      ],
+      "DEEP_DIVE": [
+        "Redis 차감 성공 후 DB/Kafka 비동기 적재 실패 시 유실 복구 및 정산 대사(Reconciliation) 경로",
+        "단일 핫 쿠폰 키에 트래픽이 쏠릴 때 단일 스레드/네트워크 대역폭 병목 완화 전략"
+      ]
+    },
+    "bluffing_traps": [
+      "Kafka Exactly-Once 설정만 켜면 Redis와 DB 정합성이 자동 보장된다는 주장",
+      "게이트웨이 전역 타임아웃 하나만으로 부분 지면 폴백(쿠폰 숨김 + 배너 유지)이 가능하다는 주장"
+    ]
+  },
+  {
+    "scenario_id": "kr-multipod-traffic-replayer",
+    "title": "운영 트래픽 5배 증폭 검증을 위한 멀티 Pod 분산 Replay 실행 계층",
+    "source_archetype": "국내 커머스 대용량 프로모션 사전 병목 검증 아키텍처",
+    "target_level": "Senior / Staff Backend (5년 차+)",
+    "stages": {
+      "REQUIREMENTS": [
+        "단순 RPS 부하가 아니라 엔드포인트별 비율·시간 순서·순간 피크 보존 요구사항 명시",
+        "운영 환경 오발송 차단(환경 격리 불변식) 및 일부 샤드 누락 시 검증 실패 전파 기준"
+      ],
+      "API_CONTRACT": [
+        "실행 작업 등록, 클러스터 용량 사전 검증(Fail-closed sizing), 동시 시작(GO)/즉시 중단(Abort) 제어 신호 정의"
+      ],
+      "HIGH_LEVEL_DESIGN": [
+        "오브젝트 스토리지/로그 샤드를 글로벌 작업 큐로 분배하고 워커 내 타임스탬프 병합 순서 보장",
+        "Pod별 하트비트·활성 워커 슬롯 등록 기반의 클러스터 총용량 산정"
+      ],
+      "DEEP_DIVE": [
+        "느린 타깃 호스트가 전체 재생 워커와 커넥션 풀을 고갈시키지 않도록 호스트별 In-flight 상한·쿨다운·세마포어 단일 반환 보장",
+        "오류 폭주 시 상태 저장소(Redis 등) 동기 쓰기 병목을 인메모리 집계 + 주기적 파이프라인 플러시로 완화"
+      ]
+    },
+    "bluffing_traps": [
+      "단일 K6 인스턴스 스레드만 늘리면 수만 RPS와 샤드 간 시간 순서를 동시에 정확히 재현할 수 있다는 주장"
+    ]
+  },
+  {
+    "scenario_id": "kr-global-feed-cache-stampede",
+    "title": "글로벌 멀티 리전 콘텐츠 피드 서빙 및 캐시 스탬피드·정합성 제어",
+    "source_archetype": "글로벌 웹툰·로컬 커뮤니티 피드 서빙 기술 블로그 아키텍처",
+    "target_level": "Senior Backend (4~6년 차)",
+    "stages": {
+      "REQUIREMENTS": [
+        "북미·일본·동남아 등 리전별 읽기 지연 목표와 회차/콘텐츠 오픈 시각 동시 피크 특성 정의",
+        "작성/수정 직후 허용 가능한 최종 일관성(Eventual Consistency) 범위 합의"
+      ],
+      "API_CONTRACT": [
+        "커서 기반 페이지네이션 및 부분 개인화 영역(읽음 여부/구독 상태) 분리 조회 계약"
+      ],
+      "HIGH_LEVEL_DESIGN": [
+        "CDN / 리전 로컬 캐시 / 분산 캐시 / 원본 DB 다계층 캐시 구조와 변경 이벤트(Kafka) 기반 무효화 파이프라인",
+        "트랜잭션 커밋 이후 이벤트 발행 분리(미커밋 데이터 역전 조회 방지)"
+      ],
+      "DEEP_DIVE": [
+        "인기 콘텐츠 정각 오픈 시 TTL 동시 만료로 인한 캐시 스탬피드 방어(Singleflight/Request Coalescing, Soft TTL + 백그라운드 갱신)",
+        "리전 간 복제 지연 중 캐시 무효화가 먼저 도착해 구버전 값이 다시 캐싱되는 레이스 컨디션 완화"
+      ]
+    },
+    "bluffing_traps": [
+      "모든 글로벌 리전 읽기를 단일 리전 Master DB 강제 일관성 읽기로 처리해도 지연과 비용 문제가 없다는 주장"
+    ]
+  }
+]

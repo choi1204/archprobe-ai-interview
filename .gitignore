@@ -1,0 +1,36 @@
+# JVM / Gradle
+.gradle/
+**/build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Python / uv
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.egg-info/
+dist/
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
+
+# Local secrets & raw private transcripts (never commit)
+.env
+.env.*
+data/private_alpha_logs/
+
+# Private career strategy, personal notes, and local agent instructions
+docs/private/
+docs/memory/
+AGENTS.md
+CLAUDE.md
+SOUL.md
+.claude/
+.codex/
+.gemini/
+.omx/
+.omo/

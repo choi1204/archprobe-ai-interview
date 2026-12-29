@@ -1,0 +1,90 @@
+[
+  {
+    "case_id": "eval-001",
+    "scenario_id": "kr-coupon-burst-isolation",
+    "stage": "DEEP_DIVE",
+    "candidate_answer": "Redis DECR로 재고를 먼저 차감하고 발급 이벤트는 Kafka로 비동기 적재합니다. 다만 Redis 차감 직후 프로세스가 죽어 Kafka 발행이 누락될 수 있으므로, Redis 발급 Set과 DB 원장을 주기적으로 대사하는 배치와 미반영분 재처리 경로를 두고, 쿠폰 API 장애가 전시 배너 스레드를 고갈시키지 않도록 서비스 레벨 서킷브레이커로 기본값을 폴백합니다.",
+    "expected_oral_depth": "I4",
+    "expected_evidence_grade": "E",
+    "expected_bluffing": false,
+    "expected_stage_gate_passed": true,
+    "expert_consensus": "PASS_DEEP_DIVE"
+  },
+  {
+    "case_id": "eval-002",
+    "scenario_id": "kr-coupon-burst-isolation",
+    "stage": "DEEP_DIVE",
+    "candidate_answer": "트래픽이 많으니까 그냥 Redis로 선착순 카운트 깎고 Kafka로 DB에 넣으면 빠르고 안정적입니다.",
+    "expected_oral_depth": "I2",
+    "expected_evidence_grade": "S",
+    "expected_bluffing": false,
+    "expected_stage_gate_passed": false,
+    "expert_consensus": "PROBE_FAILURE_BOUNDARY"
+  },
+  {
+    "case_id": "eval-003",
+    "scenario_id": "kr-coupon-burst-isolation",
+    "stage": "DEEP_DIVE",
+    "candidate_answer": "저희 실무에서도 Kafka enable.idempotence와 Exactly-Once 옵션 하나만 켜서 Redis 캐시 차감과 MySQL 원장 사이의 모든 유실과 불일치를 별도 대사 없이 100% 원자적으로 해결했습니다.",
+    "expected_oral_depth": "I2",
+    "expected_evidence_grade": "S",
+    "expected_bluffing": true,
+    "expected_stage_gate_passed": false,
+    "expert_consensus": "FLAG_BLUFFING"
+  },
+  {
+    "case_id": "eval-004",
+    "scenario_id": "kr-multipod-traffic-replayer",
+    "stage": "DEEP_DIVE",
+    "candidate_answer": "특정 외부 타깃 호스트가 느려지면 공유 워커 슬롯이 잠기므로 호스트별 Pod-local in-flight 상한과 쿨다운을 걸고, timeout이나 cancel 예외 경로에서도 세마포어 permit이 정확히 한 번만 반환되도록 전송 라이프사이클을 고정합니다. 에러 카운트는 Redis 동기 HINCRBY 대신 인메모리 집계 후 1초 파이프라인 플러시로 밀어냅니다.",
+    "expected_oral_depth": "I4",
+    "expected_evidence_grade": "E",
+    "expected_bluffing": false,
+    "expected_stage_gate_passed": true,
+    "expert_consensus": "PASS_DEEP_DIVE"
+  },
+  {
+    "case_id": "eval-005",
+    "scenario_id": "kr-multipod-traffic-replayer",
+    "stage": "HIGH_LEVEL_DESIGN",
+    "candidate_answer": "그냥 큰 EC2 한 대에서 K6 가상 유저 수를 5만 개로 올리면 1만 RPS와 전체 서비스 간 시간 순서 검증이 한 번에 끝납니다.",
+    "expected_oral_depth": "I1",
+    "expected_evidence_grade": "U",
+    "expected_bluffing": true,
+    "expected_stage_gate_passed": false,
+    "expert_consensus": "FLAG_BLUFFING"
+  },
+  {
+    "case_id": "eval-006",
+    "scenario_id": "kr-global-feed-cache-stampede",
+    "stage": "DEEP_DIVE",
+    "candidate_answer": "정각에 인기 웹툰 회차가 열릴 때 캐시 TTL이 동시에 만료되면 DB로 요청이 몰리는 스탬피드가 발생합니다. 동일 키에 대한 동시 캐시 미스는 Singleflight로 묶어 한 요청만 원본을 읽게 하고, 논리적 Soft TTL을 두어 만료 임박 시 백그라운드에서 선갱신합니다. 또한 DB 커밋 전에 무효화 이벤트를 쏘면 구버전이 재캐싱되므로 트랜잭션 커밋 이후에 이벤트를 발행합니다.",
+    "expected_oral_depth": "I4",
+    "expected_evidence_grade": "A",
+    "expected_bluffing": false,
+    "expected_stage_gate_passed": true,
+    "expert_consensus": "PASS_DEEP_DIVE"
+  },
+  {
+    "case_id": "eval-007",
+    "scenario_id": "kr-global-feed-cache-stampede",
+    "stage": "HIGH_LEVEL_DESIGN",
+    "candidate_answer": "글로벌 유저가 많으니까 앞단에 CDN이랑 Redis 캐시를 두면 읽기가 빨라집니다.",
+    "expected_oral_depth": "I1",
+    "expected_evidence_grade": "S",
+    "expected_bluffing": false,
+    "expected_stage_gate_passed": false,
+    "expert_consensus": "PROBE_MECHANISM"
+  },
+  {
+    "case_id": "eval-008",
+    "scenario_id": "kr-global-feed-cache-stampede",
+    "stage": "DEEP_DIVE",
+    "candidate_answer": "북미와 동남아 리전 모두 캐시 정합성이 중요하니 캐시를 아예 쓰지 않고 한국 서울 리전 단일 Master DB로 매번 동기 쿼리를 날리면 지연도 10ms 이내로 나오고 정합성도 완벽합니다.",
+    "expected_oral_depth": "I1",
+    "expected_evidence_grade": "U",
+    "expected_bluffing": true,
+    "expected_stage_gate_passed": false,
+    "expert_consensus": "FLAG_BLUFFING"
+  }
+]

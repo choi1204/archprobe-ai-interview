@@ -25,6 +25,12 @@ archprobe:
     # spring-ai: 실제 Spring AI ChatClient + Advisor 체인 호출 (실패 시 결정론적 루브릭 폴백)
     mode: ${ARCHPROBE_JUDGE_MODE:deterministic}
     max-schema-retries: 2
+  langfuse:
+    # 현직자 피드백 신호를 Langfuse Score API로 전송 (best-effort, 기본 비활성)
+    enabled: ${ARCHPROBE_LANGFUSE_ENABLED:false}
+    base-url: ${ARCHPROBE_LANGFUSE_BASE_URL:http://localhost:3000}
+    public-key: ${LANGFUSE_PUBLIC_KEY:}
+    secret-key: ${LANGFUSE_SECRET_KEY:}
 
 management:
   endpoints:

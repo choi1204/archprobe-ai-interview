@@ -3,6 +3,7 @@ package com.archprobe.gateway.web
 import com.archprobe.gateway.domain.WhiteboardGraph
 import com.archprobe.gateway.engine.WhiteboardAuditFinding
 import com.archprobe.gateway.feedback.*
+import com.archprobe.gateway.observability.LangfuseScoreClient
 import com.archprobe.gateway.service.InterviewSessionService
 import com.archprobe.gateway.service.InterviewSessionView
 import com.archprobe.gateway.service.ScenarioCatalogService
@@ -36,6 +37,7 @@ data class SubmitFeedbackResponse(
     val acceptedNewRecord: Boolean,
     val evalOnlyHoldout: Boolean,
     val summary: AlphaCalibrationSummary,
+    val langfuseScoresPublished: Int = 0,
 )
 
 @RestController
@@ -43,6 +45,7 @@ data class SubmitFeedbackResponse(
 class InterviewWorkbenchController(
     private val catalogService: ScenarioCatalogService,
     private val sessionService: InterviewSessionService,
+    private val langfuseScoreClient: LangfuseScoreClient,
 ) {
     private val feedbackCollector = ExpertCalibrationCollector()
 
@@ -116,10 +119,12 @@ class InterviewWorkbenchController(
             throw ResponseStatusException(HttpStatus.BAD_REQUEST, ex.message)
         }
         val accepted = feedbackCollector.recordIdempotent(record)
+        val published = if (accepted) langfuseScoreClient.publishFeedbackScores(session, record) else 0
         return SubmitFeedbackResponse(
             acceptedNewRecord = accepted,
             evalOnlyHoldout = true,
             summary = feedbackCollector.summarize(),
+            langfuseScoresPublished = published,
         )
     }
 

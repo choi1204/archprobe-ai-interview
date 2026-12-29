@@ -9,6 +9,8 @@ import com.archprobe.gateway.engine.WhiteboardGraphAnalyzer
 import com.archprobe.gateway.routing.JudgeProviderRoute
 import com.archprobe.gateway.routing.JudgeRequest
 import com.archprobe.gateway.routing.RubricJudgeGateway
+import io.micrometer.tracing.Tracer
+import org.springframework.beans.factory.ObjectProvider
 import org.springframework.stereotype.Service
 import java.time.Instant
 import java.util.UUID
@@ -25,6 +27,7 @@ data class TurnRecord(
     val whiteboardFindings: List<WhiteboardAuditFinding>,
     val judgeRoute: JudgeProviderRoute,
     val createdAt: Instant = Instant.now(),
+    val traceId: String? = null,
 )
 
 data class InterviewSessionView(
@@ -46,6 +49,7 @@ class InterviewSessionService(
     private val catalogService: ScenarioCatalogService,
     private val judgeProperties: ArchProbeJudgeProperties,
     private val springAiJudgeClient: SpringAiRubricJudgeClient,
+    private val tracerProvider: ObjectProvider<Tracer>,
 ) {
     private val stageMachine = SessionStageMachine()
     private val boardAnalyzer = WhiteboardGraphAnalyzer()
@@ -144,6 +148,7 @@ class InterviewSessionService(
                 evaluation = routed.evaluation,
                 whiteboardFindings = findings,
                 judgeRoute = routed.route,
+                traceId = tracerProvider.ifAvailable?.currentSpan()?.context()?.traceId(),
             )
 
             state.currentStage = transition.currentStage

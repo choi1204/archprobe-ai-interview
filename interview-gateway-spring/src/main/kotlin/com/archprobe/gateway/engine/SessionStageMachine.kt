@@ -48,6 +48,17 @@ class SessionStageMachine(
             )
         }
 
+        // Judge가 판정을 보류(ABSTAIN)하면 단계 통과 플래그와 무관하게 현재 단계에서 추가 설명을 요청
+        if (evaluation.abstained) {
+            return StageTransitionResult(
+                previousStage = currentStage,
+                currentStage = currentStage,
+                advanced = false,
+                holdReason = "답변에 판정할 근거가 부족해 평가를 보류했습니다. 설계를 더 구체적으로 설명해 주세요.",
+                deferredDeepDiveTopics = deferredTopics,
+            )
+        }
+
         // HLD 단계는 화이트보드 제출 및 치명적 격리 누락 해소가 필수
         if (currentStage == InterviewStage.HIGH_LEVEL_DESIGN) {
             if (whiteboard == null) {

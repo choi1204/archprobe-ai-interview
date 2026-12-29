@@ -53,6 +53,8 @@ data class RubricEvaluation(
     val nextProbeLens: ProbeLens,
     val stageGatePassed: Boolean,
     val followupQuestion: String,
+    val abstained: Boolean = false,
+    val abstainReason: String? = null,
 )
 
 enum class NodeKind {

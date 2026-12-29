@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 import json
 from pathlib import Path
 from typing import Any
@@ -8,6 +8,9 @@ from typing import Any
 import jsonschema
 
 DEPTH_ORDER = {"I1": 1, "I2": 2, "I3": 3, "I4": 4, "I5": 5}
+EVAL_TIERS = ("representative", "challenge")
+# Kotlin ScenarioCatalogService.MIN_JUDGEABLE_ANSWER_LENGTH와 동일한 기준
+MIN_JUDGEABLE_ANSWER_LENGTH = 20
 
 
 def repo_root() -> Path:
@@ -41,8 +44,10 @@ class CalibrationReport:
     within_one_depth_rate: float
     cohens_kappa_depth: float
     lenient_bias_rate: float
-    bluffing_recall: float
+    bluffing_recall: float | None  # 과장 양성 케이스가 없으면 측정 불가(None)
     gate_decision_accuracy: float
+    abstain_rate: float
+    by_tier: dict[str, CalibrationReport] = field(default_factory=dict)
 
 
 def _cohens_kappa(expected: list[str], predicted: list[str], labels: list[str]) -> float:
@@ -63,6 +68,24 @@ def _cohens_kappa(expected: list[str], predicted: list[str], labels: list[str]) 
 def heuristic_reference_judge(case: dict[str, Any]) -> dict[str, Any]:
     """Phase 0 참조 루브릭 판정기: 실제 vLLM/프론티어 Judge 연결 전 계약·평가지표 검증용 기준선."""
     text = case["candidate_answer"]
+    if len(text.strip()) < MIN_JUDGEABLE_ANSWER_LENGTH:
+        abstention = {
+            "scenario_id": case["scenario_id"],
+            "stage": case["stage"],
+            "oral_depth": "I1",
+            "evidence_grade": "U",
+            "bluffing_detected": False,
+            "satisfied_checkpoints": [],
+            "detected_gaps": [],
+            "next_probe_lens": "ANCHOR",
+            "stage_gate_passed": False,
+            "followup_question": "[ANCHOR] 어떤 컴포넌트를 선택했고 데이터가 어떻게 흐르는지 구체적으로 설명해 주시겠어요?",
+            "abstained": True,
+            "abstainReason": "INSUFFICIENT_SIGNAL",
+        }
+        validate_against_contract(abstention, "rubric_evaluation.schema.json")
+        return abstention
+
     bluff_keywords = [
         "100% 원자적으로 해결",
         "K6 가상 유저 수를 5만 개로 올리면",
@@ -176,6 +199,28 @@ def evaluate_judge_predictions(
     for pred in predictions:
         validate_against_contract(pred, "rubric_evaluation.schema.json")
 
+    pairs_by_tier: dict[str, list[tuple[dict[str, Any], dict[str, Any]]]] = {}
+    for case, pred in zip(golden_cases, predictions):
+        tier = case.get("eval_tier")
+        if tier not in EVAL_TIERS:
+            raise ValueError(f"{case.get('case_id')}: eval_tier는 {EVAL_TIERS} 중 하나여야 합니다: {tier!r}")
+        pairs_by_tier.setdefault(tier, []).append((case, pred))
+
+    return replace(
+        _compute_metrics(golden_cases, predictions),
+        by_tier={
+            tier: _compute_metrics(*map(list, zip(*pairs_by_tier[tier])))
+            for tier in EVAL_TIERS
+            if tier in pairs_by_tier
+        },
+    )
+
+
+def _compute_metrics(
+    golden_cases: list[dict[str, Any]],
+    predictions: list[dict[str, Any]],
+) -> CalibrationReport:
+    """보류(abstained) 판정도 분모에 포함한다. 보류로 지표를 부풀릴 수 없도록 abstain_rate와 함께 읽는다."""
     n = len(golden_cases)
     exp_depths = [c["expected_oral_depth"] for c in golden_cases]
     pred_depths = [p["oral_depth"] for p in predictions]
@@ -200,7 +245,7 @@ def evaluate_judge_predictions(
     bluff_recall = (
         sum(1 for _, detected in bluff_positives if detected) / len(bluff_positives)
         if bluff_positives
-        else 1.0
+        else None
     )
 
     gate_matches = sum(
@@ -217,6 +262,7 @@ def evaluate_judge_predictions(
         within_one_depth_rate=round(within_one / n, 4),
         cohens_kappa_depth=round(kappa, 4),
         lenient_bias_rate=round(lenient_count / n, 4),
-        bluffing_recall=round(bluff_recall, 4),
+        bluffing_recall=None if bluff_recall is None else round(bluff_recall, 4),
         gate_decision_accuracy=round(gate_matches / n, 4),
+        abstain_rate=round(sum(1 for p in predictions if p.get("abstained", False)) / n, 4),
     )

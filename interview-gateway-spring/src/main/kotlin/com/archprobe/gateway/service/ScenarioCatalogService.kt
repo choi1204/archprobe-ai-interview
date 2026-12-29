@@ -653,6 +653,25 @@ class ScenarioCatalogService {
         whiteboard: WhiteboardGraph?,
     ): RubricEvaluation {
         val bp = getScenario(scenarioId)
+
+        // 판정할 신호가 부족하면 깊이를 추측하지 않고 판정을 보류한다 (oralDepth/evidenceGrade는 최저값 자리표시자)
+        if (candidateAnswer.trim().length < MIN_JUDGEABLE_ANSWER_LENGTH) {
+            return RubricEvaluation(
+                scenarioId = scenarioId,
+                stage = stage,
+                oralDepth = OralDepth.I1,
+                evidenceGrade = EvidenceGrade.U,
+                bluffingDetected = false,
+                satisfiedCheckpoints = emptyList(),
+                detectedGaps = emptyList(),
+                nextProbeLens = ProbeLens.ANCHOR,
+                stageGatePassed = false,
+                followupQuestion = "[ANCHOR] 답변이 짧아 아직 판정하기 어렵습니다. 어떤 컴포넌트를 선택했고 요청과 데이터가 어떤 순서로 흐르는지, 그렇게 설계한 이유와 함께 구체적으로 설명해 주시겠어요?",
+                abstained = true,
+                abstainReason = "INSUFFICIENT_SIGNAL",
+            )
+        }
+
         val normalized = candidateAnswer.lowercase()
 
         val matchedBluff = bp.bluffingPatterns.firstOrNull { (_, tokens) ->
@@ -766,5 +785,9 @@ class ScenarioCatalogService {
             stageGatePassed = gatePassed,
             followupQuestion = followup,
         )
+    }
+
+    private companion object {
+        const val MIN_JUDGEABLE_ANSWER_LENGTH = 20
     }
 }

@@ -27,6 +27,17 @@ def cmd_report() -> int:
         "lenient_bias_rate": report.lenient_bias_rate,
         "bluffing_recall": report.bluffing_recall,
         "gate_decision_accuracy": report.gate_decision_accuracy,
+        "abstain_rate": report.abstain_rate,
+        "by_tier": {
+            tier: {
+                "count": metrics.total_cases,
+                "cohens_kappa_depth": metrics.cohens_kappa_depth,
+                "bluffing_recall": metrics.bluffing_recall,
+                "gate_decision_accuracy": metrics.gate_decision_accuracy,
+                "abstain_rate": metrics.abstain_rate,
+            }
+            for tier, metrics in report.by_tier.items()
+        },
     }
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 0

@@ -2,6 +2,7 @@ package com.archprobe.gateway.service
 
 import com.archprobe.gateway.domain.InterviewStage
 import com.archprobe.gateway.domain.OralDepth
+import com.archprobe.gateway.engine.SessionStageMachine
 import org.junit.jupiter.api.Test
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
@@ -81,6 +82,39 @@ class ScenarioCatalogServiceTest {
                 assertFalse(result.bluffingDetected, "${bp.scenarioId}/$stage")
             }
         }
+    }
+
+    @Test
+    fun `20자 미만의 짧은 답변은 판정을 보류하고 단계 진입을 차단한다`() {
+        val scenarioId = "kr-coupon-burst-isolation"
+        interviewStages.forEach { stage ->
+            val result = catalog.evaluateTurnWithWhiteboard(scenarioId, stage, "  Redis 쓰면 됩니다" + " ".repeat(20), null)
+
+            assertTrue(result.abstained, "$stage")
+            assertEquals("INSUFFICIENT_SIGNAL", result.abstainReason)
+            assertFalse(result.stageGatePassed)
+            assertTrue(result.followupQuestion.contains("구체적으로"))
+
+            // Judge가 통과 플래그를 잘못 켜도 보류 판정이면 진입하지 못한다
+            val transition = SessionStageMachine().applyTurn(
+                stage,
+                result.copy(stageGatePassed = true, oralDepth = OralDepth.I4),
+                catalog.getScenario(scenarioId).starterWhiteboard,
+            )
+            assertFalse(transition.advanced)
+            assertEquals(stage, transition.currentStage)
+            assertTrue(transition.holdReason!!.contains("보류"))
+        }
+    }
+
+    @Test
+    fun `정확히 20자인 답변부터는 보류하지 않고 판정한다`() {
+        fun judge(length: Int) = catalog.evaluateTurnWithWhiteboard(
+            "kr-coupon-burst-isolation", InterviewStage.REQUIREMENTS, "가".repeat(length), null,
+        )
+        assertTrue(judge(19).abstained)
+        assertFalse(judge(20).abstained)
+        assertEquals(null, judge(20).abstainReason)
     }
 
     private fun readRuntimeData(fileName: String): List<JsonNode> {

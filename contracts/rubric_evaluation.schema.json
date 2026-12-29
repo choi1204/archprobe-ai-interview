@@ -72,6 +72,16 @@
     "followup_question": {
       "type": "string",
       "minLength": 10
+    },
+    "abstained": {
+      "type": "boolean",
+      "default": false,
+      "description": "답변이 너무 짧거나 모호해 판정할 아키텍처 주장이 없을 때 true. true이면 stage_gate_passed는 false여야 한다"
+    },
+    "abstainReason": {
+      "type": ["string", "null"],
+      "default": null,
+      "description": "판정 보류 사유 코드 (예: INSUFFICIENT_SIGNAL)"
     }
   }
 }

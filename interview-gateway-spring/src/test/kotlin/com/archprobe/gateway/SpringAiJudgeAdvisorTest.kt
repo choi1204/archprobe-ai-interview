@@ -77,5 +77,36 @@ class SpringAiJudgeAdvisorTest {
         assertEquals(ProbeLens.TRANSFER, eval.nextProbeLens)
         assertTrue(eval.stageGatePassed)
         assertEquals(2, eval.satisfiedCheckpoints.size)
+        assertFalse(eval.abstained)
+        assertEquals(null, eval.abstainReason)
+    }
+
+    @Test
+    fun `SpringAiRubricJudgeClient는 abstained 응답을 파싱하고 단계 통과를 강제로 끈다`() {
+        fun parse(abstained: Boolean, reason: String) = springAiRubricJudgeClient.parseEvaluation(
+            rawText = """
+                {
+                  "oralDepth": "I1",
+                  "evidenceGrade": "U",
+                  "bluffingDetected": false,
+                  "nextProbeLens": "ANCHOR",
+                  "stageGatePassed": true,
+                  "followupQuestion": "구체적인 구조를 설명해 주세요.",
+                  "abstained": $abstained,
+                  "abstainReason": $reason
+                }
+            """.trimIndent(),
+            request = JudgeRequest("kr-coupon-burst-isolation", InterviewStage.DEEP_DIVE, "음..."),
+        )
+
+        val held = parse(true, "\"INSUFFICIENT_SIGNAL\"")
+        assertTrue(held.abstained)
+        assertEquals("INSUFFICIENT_SIGNAL", held.abstainReason)
+        assertFalse(held.stageGatePassed)
+
+        val judged = parse(false, "null")
+        assertFalse(judged.abstained)
+        assertEquals(null, judged.abstainReason)
+        assertTrue(judged.stageGatePassed)
     }
 }

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import copy
+import json
 import pytest
 import jsonschema
 
+from archprobe_ai.cli import main
 from archprobe_ai.evaluator import (
     evaluate_judge_predictions,
     heuristic_reference_judge,
@@ -154,3 +156,60 @@ def test_lenient_sycophant_judge_is_penalized() -> None:
     assert report.lenient_bias_rate > 0.5
     assert report.bluffing_recall == 0.0
     assert report.cohens_kappa_depth == 0.0
+
+
+def test_report_breaks_metrics_down_by_eval_tier(capsys: pytest.CaptureFixture[str]) -> None:
+    cases = load_golden_eval_cases()
+    assert all((c["eval_tier"] == "challenge") is c["expected_bluffing"] for c in cases)
+
+    assert main(["report"]) == 0
+    summary = json.loads(capsys.readouterr().out)
+    tiers = summary["by_tier"]
+    assert set(tiers) == {"representative", "challenge"}
+    assert tiers["representative"]["count"] == 15
+    assert tiers["challenge"]["count"] == 13
+    assert summary["golden_eval_cases"] == 28
+    for metrics in tiers.values():
+        assert set(metrics) == {
+            "count", "cohens_kappa_depth", "bluffing_recall", "gate_decision_accuracy", "abstain_rate",
+        }
+    # 과장 양성이 없는 tier의 재현율은 1.0이 아니라 측정 불가로 표시한다
+    assert tiers["representative"]["bluffing_recall"] is None
+    assert tiers["challenge"]["bluffing_recall"] == 1.0
+
+
+def test_challenge_failures_do_not_leak_into_representative_metrics() -> None:
+    cases = load_golden_eval_cases()
+    preds = [heuristic_reference_judge(c) for c in cases]
+    for case, pred in zip(cases, preds):
+        if case["eval_tier"] == "challenge":
+            pred.update(bluffing_detected=False, stage_gate_passed=True)
+
+    report = evaluate_judge_predictions(cases, preds)
+    assert report.by_tier["representative"].gate_decision_accuracy == 1.0
+    assert report.by_tier["challenge"].gate_decision_accuracy == 0.0
+    assert report.by_tier["challenge"].bluffing_recall == 0.0
+
+
+def test_short_answer_abstains_and_counts_toward_its_tier() -> None:
+    cases = copy.deepcopy(load_golden_eval_cases())
+    target = next(c for c in cases if c["eval_tier"] == "representative")
+    target["candidate_answer"] = "Redis 쓰면 됩니다"
+    preds = [heuristic_reference_judge(c) for c in cases]
+    abstained = preds[cases.index(target)]
+    assert abstained["abstained"] is True
+    assert abstained["abstainReason"] == "INSUFFICIENT_SIGNAL"
+    assert abstained["stage_gate_passed"] is False
+
+    report = evaluate_judge_predictions(cases, preds)
+    assert report.abstain_rate == round(1 / 28, 4)
+    assert report.by_tier["representative"].abstain_rate == round(1 / 15, 4)
+    assert report.by_tier["challenge"].abstain_rate == 0.0
+
+
+def test_missing_eval_tier_is_rejected() -> None:
+    case = dict(load_golden_eval_cases()[0])
+    pred = heuristic_reference_judge(case)
+    del case["eval_tier"]
+    with pytest.raises(ValueError, match="eval_tier"):
+        evaluate_judge_predictions([case], [pred])

@@ -48,6 +48,13 @@
 
   const NODE_W = 168;
   const NODE_H = 72;
+  const NODE_MIN_W = 132;
+  const NODE_MIN_H = 56;
+  const NODE_MAX_W = 360;
+  const NODE_MAX_H = 180;
+  const TEXT_PX = 16;
+  const TEXT_H = 28;
+  const TEXT_PAD = 6;
   const STICKY_W = 156;
   const STICKY_H = 86;
   const NODE_PAD = 20; // text inset, clears the accent stripe
@@ -58,7 +65,7 @@
   const DEV_KEY = 'archprobe.dev';
   const GRID_SNAP = 24;
   const MAX_PDF_BYTES = 10 * 1024 * 1024;
-  const NEW_NODE_LABELS = { SERVICE: 'Service', CACHE: 'Redis', QUEUE: 'Kafka', DATABASE: 'DB', EXTERNAL_API: 'External API' };
+  const NEW_NODE_LABELS = { SERVICE: 'Service', CACHE: 'Redis', QUEUE: 'Kafka', DATABASE: 'DB', EXTERNAL_API: 'External API', GATEWAY: 'Gateway', CLIENT: 'Client' };
   const SAMPLE_PROJECTS = [
     {
       title: 'Redis 기반 멀티 Pod 트래픽 Replay 엔진',
@@ -100,6 +107,8 @@
   let board = { scenarioId: '', nodes: [], edges: [] };
   let stickies = []; // { id, x, y, text }
   let freehandPaths = []; // { color, points: [{x,y}] }
+  let textLabels = []; // { id, x, y, text }
+  let nodeSizes = {}; // node.id -> { w, h }; client-only, never sent with the board
   let undoStack = [];
   let redoStack = [];
   let findings = [];
@@ -107,20 +116,19 @@
 
   // Canvas viewport transform (Zoom & Pan)
   let view = { x: 0, y: 0, scale: 1 };
-  let mode = 'select'; // select | pan | pen
+  let mode = 'select'; // select | pan | arrow | text | pen | eraser
   let penColor = 'ink'; // theme-aware pen token: ink | blue | amber | red
   let spaceDown = false;
-  let selectedNodeId = null;
-  let selectedEdgeIdx = null;
-  let selectedStickyId = null;
+  const selectedNodeIds = new Set();
+  const selectedStickyIds = new Set();
+  const selectedTextIds = new Set();
+  const selectionSets = { node: selectedNodeIds, sticky: selectedStickyIds, text: selectedTextIds };
+  let selectedEdgeIdx = null; // edges are selected one at a time, never with a group
   let pulseTarget = null;
 
-  // Active pointer gestures
-  let draggingNode = null;
-  let draggingSticky = null;
-  let panning = null;
-  let portDrag = null; // { fromId, startX, startY, curX, curY }
-  let activePenStroke = null;
+  // The one pointer gesture in progress: { type: pan | pen | erase | connect | resize | drag | marquee, ... }
+  let gesture = null;
+  let closeInlineEditor = null; // (save) => void while the inline editor is open
 
   let turnRatings = {};
   let isSubmitting = false;
@@ -142,6 +150,8 @@
   const edgeLayer = byId('edge-layer');
   const tempEdgeLayer = byId('temp-edge-layer');
   const nodeLayer = byId('node-layer');
+  const textLayer = byId('text-layer');
+  const marqueeLayer = byId('marquee-layer');
   const floatingInspector = byId('floating-inspector');
   const inlineEditor = byId('inline-editor');
   const findingsAnchor = byId('findings-anchor');
@@ -191,9 +201,13 @@
 
   // Truncate by rendered width: Hangul glyphs are about twice as wide as Latin ones.
   const measureCtx = document.createElement('canvas').getContext('2d');
-  function fitText(text, fontPx, maxWidth) {
+  function textWidth(text, fontPx) {
     measureCtx.font = `700 ${fontPx}px ${getComputedStyle(document.body).fontFamily}`;
-    if (measureCtx.measureText(text).width <= maxWidth) return text;
+    return measureCtx.measureText(text).width;
+  }
+
+  function fitText(text, fontPx, maxWidth) {
+    if (textWidth(text, fontPx) <= maxWidth) return text;
     const chars = Array.from(text);
     while (chars.length > 0 && measureCtx.measureText(chars.join('') + '…').width > maxWidth) chars.pop();
     return chars.join('') + '…';
@@ -287,19 +301,49 @@
 
   function snap(v) { return Math.round(v / GRID_SNAP) * GRID_SNAP; }
 
+  function newId(prefix) { return `${prefix}-${Math.random().toString(36).slice(2, 7)}`; }
+
+  /* ---------- Item geometry & selection ---------- */
+  function nodeRect(node) {
+    return { x: node.x, y: node.y, w: NODE_W, h: NODE_H, ...nodeSizes[node.id] };
+  }
+  function stickyRect(st) { return { x: st.x, y: st.y, w: STICKY_W, h: STICKY_H }; }
+  function textRect(label) {
+    return { x: label.x, y: label.y, w: Math.max(24, textWidth(label.text, TEXT_PX) + TEXT_PAD * 2), h: TEXT_H };
+  }
+  function contains(r, pt, pad = 0) {
+    return pt.x >= r.x - pad && pt.x <= r.x + r.w + pad && pt.y >= r.y - pad && pt.y <= r.y + r.h + pad;
+  }
+  // Later nodes paint on top. An exact hit wins over a neighbour's padding.
+  function nodeAt(pt, pad = 0) {
+    const topFirst = [...board.nodes].reverse();
+    return topFirst.find(n => contains(nodeRect(n), pt)) || topFirst.find(n => contains(nodeRect(n), pt, pad));
+  }
+
+  function selectionSize() { return selectedNodeIds.size + selectedStickyIds.size + selectedTextIds.size; }
+  function clearSelection() {
+    Object.values(selectionSets).forEach(set => set.clear());
+    selectedEdgeIdx = null;
+  }
+  function selectOnly(type, id) {
+    clearSelection();
+    selectionSets[type].add(id);
+  }
+
+  function snapshot() { return JSON.stringify({ board, stickies, freehandPaths, textLabels, nodeSizes }); }
+
   function pushUndo() {
-    undoStack.push(JSON.stringify({ board, stickies, freehandPaths }));
+    undoStack.push(snapshot());
     if (undoStack.length > 40) undoStack.shift();
     redoStack = [];
   }
 
   function restoreSnapshot(from, to) {
     if (from.length === 0) return;
-    to.push(JSON.stringify({ board, stickies, freehandPaths }));
-    ({ board, stickies, freehandPaths } = JSON.parse(from.pop()));
-    selectedNodeId = null;
-    selectedEdgeIdx = null;
-    selectedStickyId = null;
+    gesture = null;
+    to.push(snapshot());
+    ({ board, stickies, freehandPaths, textLabels, nodeSizes } = JSON.parse(from.pop()));
+    clearSelection();
     auditBoardLive();
   }
 
@@ -308,6 +352,12 @@
 
   function switchScreen(name) {
     closePopovers();
+    if (name !== 'room') {
+      gesture = null;
+      spaceDown = false;
+      if (closeInlineEditor) closeInlineEditor(false);
+      refreshCursor();
+    }
     Object.entries(screens).forEach(([k, node]) => node.classList.toggle('active', k === name));
     if (name === 'room') resumeTimer(); else pauseTimer();
     if (name === 'report') renderReport();
@@ -332,7 +382,9 @@
 
   function clientToWorld(evt) {
     // The CTM accounts for viewBox letterboxing, so drags track the cursor at any pane size.
-    const { x: vbX, y: vbY } = new DOMPoint(evt.clientX, evt.clientY).matrixTransform(svg.getScreenCTM().inverse());
+    const ctm = svg.getScreenCTM();
+    if (!ctm) return { x: 0, y: 0, vbX: 0, vbY: 0 };
+    const { x: vbX, y: vbY } = new DOMPoint(evt.clientX, evt.clientY).matrixTransform(ctm.inverse());
     return {
       x: (vbX - view.x) / view.scale,
       y: (vbY - view.y) / view.scale,
@@ -356,15 +408,23 @@
     applyViewport();
   }
 
-  function restCursor() {
-    return mode === 'pan' ? 'grab' : mode === 'pen' ? 'crosshair' : 'default';
+  // Cursors live in the stylesheet, keyed by the tool that would act right now.
+  function refreshCursor() {
+    svg.dataset.mode = gesture && gesture.type === 'pan' ? 'panning' : spaceDown ? 'pan' : mode;
   }
 
   function setMode(nextMode) {
     mode = nextMode;
-    document.querySelectorAll('.dock-btn[data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+    gesture = null;
+    document.querySelectorAll('.dock-btn[data-mode]').forEach(b => {
+      b.classList.toggle('active', b.dataset.mode === mode);
+      b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+    });
     penColorsBar.hidden = mode !== 'pen';
-    svg.style.cursor = restCursor();
+    refreshCursor();
+    if (mode !== 'select') clearSelection();
+    renderInspector();
+    renderBoard();
   }
 
   /* ==================== STEP 2-A: SCENARIO PICKER ==================== */
@@ -509,14 +569,14 @@
     board = JSON.parse(JSON.stringify(session.whiteboard));
     stickies = [];
     freehandPaths = [];
+    textLabels = [];
+    nodeSizes = {};
     undoStack = [];
     redoStack = [];
     view = { x: 0, y: 0, scale: 1 };
     findings = session.latestFindings || [];
     auditSeq++;
-    selectedNodeId = null;
-    selectedEdgeIdx = null;
-    selectedStickyId = null;
+    clearSelection();
     turnRatings = {};
     savedCalibration = null;
     elapsedMs = 0;
@@ -614,8 +674,8 @@
     floatingInspector.innerHTML = '';
     floatingInspector.classList.remove('danger');
 
-    if (selectedNodeId) {
-      const node = board.nodes.find(n => n.id === selectedNodeId);
+    if (selectedNodeIds.size === 1 && selectionSize() === 1) {
+      const node = board.nodes.find(n => selectedNodeIds.has(n.id));
       if (!node) { floatingInspector.hidden = true; return; }
       floatingInspector.hidden = false;
 
@@ -627,12 +687,16 @@
       closeBtn.className = 'btn-xs';
       closeBtn.textContent = '✕';
       closeBtn.setAttribute('aria-label', '편집 패널 닫기');
-      closeBtn.addEventListener('click', () => { selectedNodeId = null; renderInspector(); renderBoard(); });
+      closeBtn.addEventListener('click', () => { clearSelection(); renderInspector(); renderBoard(); });
       head.appendChild(closeBtn);
 
       const input = document.createElement('input');
       input.type = 'text';
       input.value = node.label;
+      input.addEventListener('focus', () => { input.dataset.dirty = ''; });
+      input.addEventListener('beforeinput', () => {
+        if (!input.dataset.dirty) { pushUndo(); input.dataset.dirty = 'yes'; } // one undo step per editing session
+      });
       input.addEventListener('input', () => { node.label = input.value; renderBoard(); });
 
       const haLabel = document.createElement('label');
@@ -702,45 +766,45 @@
   }
 
   function deleteSelected() {
-    if (selectedNodeId) {
+    if (selectionSize() > 0) {
       pushUndo();
-      board.nodes = board.nodes.filter(n => n.id !== selectedNodeId);
-      board.edges = board.edges.filter(e => e.from !== selectedNodeId && e.to !== selectedNodeId);
-      selectedNodeId = null;
-      auditBoardLive();
+      const hadNodes = selectedNodeIds.size > 0;
+      Object.entries(selectionSets).forEach(([type, set]) => set.forEach(id => removeItem(type, id)));
+      clearSelection();
+      if (hadNodes) { auditBoardLive(); return; }
+      renderInspector();
+      renderBoard();
     } else if (selectedEdgeIdx !== null && board.edges[selectedEdgeIdx]) {
       pushUndo();
-      board.edges.splice(selectedEdgeIdx, 1);
+      removeItem('edge', selectedEdgeIdx);
       selectedEdgeIdx = null;
       auditBoardLive();
-    } else if (selectedStickyId) {
-      pushUndo();
-      stickies = stickies.filter(s => s.id !== selectedStickyId);
-      selectedStickyId = null;
-      renderBoard();
     }
   }
 
   function openInlineEditor(worldX, worldY, initialText, onCommit) {
+    if (closeInlineEditor) closeInlineEditor(true);
     const rect = svg.getBoundingClientRect();
     const pt = new DOMPoint(worldX, worldY).matrixTransform(viewportGroup.getScreenCTM());
     const screenX = pt.x - rect.left;
     const screenY = pt.y - rect.top;
-    inlineEditor.style.left = `${Math.max(8, screenX)}px`;
-    inlineEditor.style.top = `${Math.max(8, screenY)}px`;
+    inlineEditor.style.left = `${Math.max(8, Math.min(Math.max(8, rect.width - 180), screenX))}px`;
+    inlineEditor.style.top = `${Math.max(8, Math.min(Math.max(8, rect.height - 44), screenY))}px`;
     inlineEditor.value = initialText;
     inlineEditor.hidden = false;
     inlineEditor.focus();
     inlineEditor.select();
 
     const finish = (save) => {
-      inlineEditor.hidden = true;
+      closeInlineEditor = null;
       inlineEditor.onblur = null;
       inlineEditor.onkeydown = null;
+      inlineEditor.hidden = true;
       if (save && inlineEditor.value.trim()) {
         onCommit(inlineEditor.value.trim());
       }
     };
+    closeInlineEditor = finish;
     inlineEditor.onblur = () => finish(true);
     inlineEditor.onkeydown = (e) => {
       if (e.key === 'Enter') { e.preventDefault(); finish(true); }
@@ -760,17 +824,19 @@
     const from = edgeIdx >= 0 && nodeOf(f.targetEdgeFrom);
     const to = edgeIdx >= 0 && nodeOf(f.targetEdgeTo);
     const node = nodeOf(f.targetNodeId);
-    selectedNodeId = null;
-    selectedEdgeIdx = null;
-    selectedStickyId = null;
+    setMode('select');
+    clearSelection();
     if (from && to) {
       selectedEdgeIdx = edgeIdx;
       pulseTarget = { type: 'edge', key: `${f.targetEdgeFrom}->${f.targetEdgeTo}` };
-      centerOn((from.x + to.x + NODE_W) / 2, (from.y + to.y + NODE_H) / 2);
+      const a = nodeRect(from);
+      const b = nodeRect(to);
+      centerOn((a.x + a.w / 2 + b.x + b.w / 2) / 2, (a.y + a.h / 2 + b.y + b.h / 2) / 2);
     } else if (node) {
-      selectedNodeId = node.id;
+      selectOnly('node', node.id);
       pulseTarget = { type: 'node', key: node.id };
-      centerOn(node.x + NODE_W / 2, node.y + NODE_H / 2);
+      const r = nodeRect(node);
+      centerOn(r.x + r.w / 2, r.y + r.h / 2);
     } else {
       // Nothing on the canvas to point at: the data layer is missing, so offer the palette.
       togglePopover(document.querySelector('[data-popover="palette-popover"]'));
@@ -794,22 +860,23 @@
     }));
   }
 
-  /* Curved Cubic Bezier path between nearest ports of two nodes */
+  /* Curved Cubic Bezier path between the facing sides of two rects (a zero-size rect is the cursor) */
   function bezierBetween(src, dst) {
-    const sx = src.x + NODE_W / 2;
-    const sy = src.y + NODE_H / 2;
-    const dx = dst.x + NODE_W / 2;
-    const dy = dst.y + NODE_H / 2;
+    const sx = src.x + src.w / 2;
+    const sy = src.y + src.h / 2;
+    const dx = dst.x + dst.w / 2;
+    const dy = dst.y + dst.h / 2;
+    const minBend = dst.w > 0 ? 40 : 0;
     const horizontal = Math.abs(dx - sx) >= Math.abs(dy - sy);
 
     let x1, y1, x2, y2, cx1, cy1, cx2, cy2;
     if (horizontal) {
       const dir = dx >= sx ? 1 : -1;
-      x1 = sx + dir * (NODE_W / 2);
+      x1 = sx + dir * (src.w / 2);
       y1 = sy;
-      x2 = dx - dir * (NODE_W / 2 + 4);
+      x2 = dx - dir * (dst.w / 2 + 4);
       y2 = dy;
-      const offset = Math.max(40, Math.abs(x2 - x1) * 0.45);
+      const offset = Math.max(minBend, Math.abs(x2 - x1) * 0.45);
       cx1 = x1 + dir * offset;
       cy1 = y1;
       cx2 = x2 - dir * offset;
@@ -817,10 +884,10 @@
     } else {
       const dir = dy >= sy ? 1 : -1;
       x1 = sx;
-      y1 = sy + dir * (NODE_H / 2);
+      y1 = sy + dir * (src.h / 2);
       x2 = dx;
-      y2 = dy - dir * (NODE_H / 2 + 4);
-      const offset = Math.max(36, Math.abs(y2 - y1) * 0.45);
+      y2 = dy - dir * (dst.h / 2 + 4);
+      const offset = Math.max(minBend, Math.abs(y2 - y1) * 0.45);
       cx1 = x1;
       cy1 = y1 + dir * offset;
       cx2 = x2;
@@ -831,69 +898,129 @@
     return {
       d: `M ${x1} ${y1} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${x2} ${y2}`,
       midX: (x1 + x2) / 2,
-      midY: tight ? Math.max(src.y, dst.y) + NODE_H + 16 : (y1 + y2) / 2
+      midY: tight ? Math.max(src.y + src.h, dst.y + dst.h) + 16 : (y1 + y2) / 2
     };
   }
 
+  function connectionPreview() {
+    const src = board.nodes.find(n => n.id === gesture.fromId);
+    if (!src) return null;
+    const target = nodeAt(gesture.cur, 10);
+    if (target && target.id === src.id) return null; // still inside the source node
+    const end = target ? nodeRect(target) : { x: gesture.cur.x, y: gesture.cur.y, w: 0, h: 0 };
+    return { d: bezierBetween(nodeRect(src), end).d, targetId: target ? target.id : null };
+  }
+
+  function strokePath(points) {
+    const f = (n) => n.toFixed(1);
+    if (points.length < 3) return points.map((p, i) => `${i ? 'L' : 'M'} ${f(p.x)} ${f(p.y)}`).join(' ') + (points.length === 1 ? ' h 0' : '');
+    // Quadratic segments through midpoints smooth out the sampled pointer positions.
+    let d = `M ${f(points[0].x)} ${f(points[0].y)}`;
+    for (let i = 1; i < points.length - 1; i++) {
+      const p = points[i];
+      const next = points[i + 1];
+      d += ` Q ${f(p.x)} ${f(p.y)} ${f((p.x + next.x) / 2)} ${f((p.y + next.y) / 2)}`;
+    }
+    const last = points[points.length - 1];
+    return `${d} L ${f(last.x)} ${f(last.y)}`;
+  }
+
+  /* One silhouette per kind. Returns the parts plus the box the text may use. */
+  function nodeShape(kind, w, h) {
+    if (kind === 'DATABASE') {
+      const ry = Math.min(16, h * 0.15);
+      const rx = w / 2;
+      return {
+        parts: [
+          svgEl('path', 'node-card', { d: `M 0 ${ry} A ${rx} ${ry} 0 0 1 ${w} ${ry} V ${h - ry} A ${rx} ${ry} 0 0 1 0 ${h - ry} Z` }),
+          svgEl('ellipse', 'node-cap', { cx: rx, cy: ry, rx, ry })
+        ],
+        textX: NODE_PAD, textRight: w - 14, midY: (ry * 2 + h) / 2 - 1
+      };
+    }
+    if (kind === 'QUEUE') {
+      const rx = 12;
+      const ry = h / 2;
+      return {
+        parts: [
+          svgEl('path', 'node-card', { d: `M ${rx} 0 H ${w - rx} A ${rx} ${ry} 0 0 1 ${w - rx} ${h} H ${rx} A ${rx} ${ry} 0 0 1 ${rx} 0 Z` }),
+          svgEl('ellipse', 'node-cap', { cx: w - rx, cy: ry, rx, ry })
+        ],
+        textX: NODE_PAD, textRight: w - rx * 2 - 6, midY: ry
+      };
+    }
+    const card = svgEl('rect', 'node-card', { width: w, height: h, rx: NODE_RADIUS });
+    if (kind === 'EXTERNAL_API') {
+      card.classList.add('external');
+      const badgeText = svgEl('text', 'node-badge-text', { x: 34, y: 3.5 });
+      badgeText.textContent = 'EXT ↗';
+      return {
+        parts: [card, svgEl('rect', 'node-badge', { x: 13, y: -8, width: 42, height: 16, rx: 8 }), badgeText],
+        textX: NODE_PAD, textRight: w - 10, midY: h / 2 + 1
+      };
+    }
+    // Left accent stripe follows the card's rounded corners.
+    const r = NODE_RADIUS;
+    const stripe = svgEl('path', 'node-stripe', {
+      d: `M ${r} 0 H 6 V ${h} H ${r} A ${r} ${r} 0 0 1 0 ${h - r} V ${r} A ${r} ${r} 0 0 1 ${r} 0 Z`
+    });
+    return { parts: [card, stripe], textX: NODE_PAD, textRight: w - 12, midY: h / 2 };
+  }
+
+  // Pointer moves can outpace the display, so gestures paint at most once per frame.
+  let renderFrame = 0;
+  function requestRender() {
+    if (!renderFrame) renderFrame = requestAnimationFrame(renderBoard);
+  }
+
+  // Every interactive group carries data-item/data-id; the pointer handlers below resolve hits from those.
   function renderBoard() {
-    stickyLayer.innerHTML = '';
-    penLayer.innerHTML = '';
-    edgeLayer.innerHTML = '';
-    tempEdgeLayer.innerHTML = '';
-    nodeLayer.innerHTML = '';
+    cancelAnimationFrame(renderFrame);
+    renderFrame = 0;
+    [stickyLayer, penLayer, edgeLayer, tempEdgeLayer, nodeLayer, textLayer, marqueeLayer].forEach(layer => layer.replaceChildren());
 
     const blockerNodeIds = new Set(findings.filter(f => f.blocksHldGate && f.targetNodeId).map(f => f.targetNodeId));
     const warnNodeIds = new Set(findings.filter(f => !f.blocksHldGate && f.targetNodeId).map(f => f.targetNodeId));
     const blockerEdges = new Set(findings.filter(f => f.blocksHldGate && f.targetEdgeFrom && f.targetEdgeTo).map(f => `${f.targetEdgeFrom}->${f.targetEdgeTo}`));
+    const isSole = selectionSize() === 1;
 
     // 1. Sticky Notes
     stickies.forEach(st => {
-      const g = svgEl('g', 'sticky' + (selectedStickyId === st.id ? ' selected' : ''), { transform: `translate(${st.x}, ${st.y})` });
+      const isSelected = selectedStickyIds.has(st.id);
+      const g = svgEl('g', 'sticky' + (isSelected ? ' selected' : ''), { transform: `translate(${st.x}, ${st.y})`, 'data-item': 'sticky', 'data-id': st.id });
       const rect = svgEl('rect', 'sticky-card', { width: STICKY_W, height: STICKY_H, rx: 4 });
       const txt = svgEl('text', 'sticky-text', { x: 12, y: 26 });
       txt.textContent = fitText(st.text, 12.5, 132);
       g.append(rect, txt);
-      if (selectedStickyId === st.id) {
+      if (isSelected && isSole) {
         const hint = svgEl('text', 'sticky-hint', { x: 12, y: 74 });
         hint.textContent = '더블클릭 편집 · Del 삭제';
         g.append(hint);
       }
-      g.addEventListener('pointerdown', (e) => {
-        if (mode !== 'select' || spaceDown || e.button !== 0) return;
-        e.stopPropagation();
-        selectedStickyId = st.id;
-        selectedNodeId = null;
-        selectedEdgeIdx = null;
-        const pt = clientToWorld(e);
-        draggingSticky = { st, offsetX: pt.x - st.x, offsetY: pt.y - st.y, moved: false };
-        renderInspector();
-        renderBoard();
-      });
       stickyLayer.appendChild(g);
     });
 
     // 2. Freehand Pen Strokes
-    freehandPaths.forEach(stroke => {
-      if (stroke.points.length < 2) return;
-      const p = svgEl('path', `pen-stroke pen-${stroke.color}`, {
-        d: stroke.points.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`).join(' ')
-      });
-      penLayer.appendChild(p);
+    freehandPaths.forEach((stroke, idx) => {
+      const d = strokePath(stroke.points);
+      const g = svgEl('g', '', { 'data-item': 'stroke', 'data-id': idx });
+      g.append(svgEl('path', `pen-stroke pen-${stroke.color}`, { d }), svgEl('path', 'edge-hit', { d }));
+      penLayer.appendChild(g);
     });
 
     // 3. Curved Bezier Edges
-    const nodeMap = Object.fromEntries(board.nodes.map(n => [n.id, n]));
+    const nodeMap = new Map(board.nodes.map(n => [n.id, n]));
     board.edges.forEach((edge, idx) => {
-      const src = nodeMap[edge.from];
-      const dst = nodeMap[edge.to];
+      const src = nodeMap.get(edge.from);
+      const dst = nodeMap.get(edge.to);
       if (!src || !dst) return;
-      const { d, midX, midY } = bezierBetween(src, dst);
+      const { d, midX, midY } = bezierBetween(nodeRect(src), nodeRect(dst));
       const edgeKey = `${edge.from}->${edge.to}`;
       const isDanger = blockerEdges.has(edgeKey);
       const isSelected = selectedEdgeIdx === idx;
       const isPulsed = pulseTarget && pulseTarget.type === 'edge' && pulseTarget.key === edgeKey;
 
-      const g = svgEl('g', `edge ${edge.callMode}${isDanger ? ' danger' : ''}${isSelected ? ' selected' : ''}`);
+      const g = svgEl('g', `edge ${edge.callMode}${isDanger ? ' danger' : ''}${isSelected ? ' selected' : ''}`, { 'data-item': 'edge', 'data-id': idx });
       const markerEnd = isDanger ? 'url(#arrow-danger)' : edge.callMode === 'ASYNC' ? 'url(#arrow-async)' : edge.callMode === 'REPLICATION' ? 'url(#arrow-rep)' : 'url(#arrow-normal)';
 
       const path = svgEl('path', 'edge-line' + (isPulsed ? ' svg-focus-pulse' : ''), { d, 'marker-end': markerEnd });
@@ -907,131 +1034,283 @@
       txt.textContent = labelStr;
 
       g.append(path, hit, pillBg, txt);
-      g.addEventListener('pointerdown', (e) => {
-        if (mode !== 'select' || spaceDown || e.button !== 0) return;
-        e.stopPropagation();
-        selectedNodeId = null;
-        selectedStickyId = null;
-        selectedEdgeIdx = idx;
-        renderInspector();
-        renderBoard();
-      });
       edgeLayer.appendChild(g);
     });
 
-    // 4. Live Rubber-band Port Drag Preview
-    if (portDrag) {
-      const midX = (portDrag.startX + portDrag.curX) / 2;
-      const p = svgEl('path', 'edge-line preview', {
-        d: `M ${portDrag.startX} ${portDrag.startY} C ${midX} ${portDrag.startY}, ${midX} ${portDrag.curY}, ${portDrag.curX} ${portDrag.curY}`,
-        'marker-end': 'url(#arrow-normal)'
-      });
-      tempEdgeLayer.appendChild(p);
-    }
+    // 4. Live connection preview; it snaps to the node it would attach to
+    const isConnecting = gesture && gesture.type === 'connect';
+    const preview = isConnecting ? connectionPreview() : null;
+    if (preview) tempEdgeLayer.appendChild(svgEl('path', 'edge-line preview', { d: preview.d, 'marker-end': 'url(#arrow-normal)' }));
 
-    // 5. Nodes + 4 Hover Connection Ports
+    // 5. Nodes + 4 Hover Connection Ports + Resize Handle
     board.nodes.forEach(node => {
+      const { w, h } = nodeRect(node);
       const isBlocker = blockerNodeIds.has(node.id);
       const isWarn = warnNodeIds.has(node.id);
-      const isSelected = selectedNodeId === node.id;
+      const isSelected = selectedNodeIds.has(node.id);
+      const isTarget = isConnecting && (gesture.fromId === node.id || (preview && preview.targetId === node.id));
       const isPulsed = pulseTarget && pulseTarget.type === 'node' && pulseTarget.key === node.id;
 
-      const g = svgEl('g', ['node-group', `kind-${node.kind}`, portDrag && 'connecting', isSelected && 'selected', isBlocker ? 'blocker' : isWarn && 'warn'].filter(Boolean).join(' '), {
-        transform: `translate(${node.x}, ${node.y})`
+      const g = svgEl('g', ['node-group', `kind-${node.kind}`, isConnecting && 'connecting', isSelected && 'selected', isBlocker ? 'blocker' : isWarn && 'warn'].filter(Boolean).join(' '), {
+        transform: `translate(${node.x}, ${node.y})`, 'data-item': 'node', 'data-id': node.id
       });
-      g.style.cursor = 'grab';
 
-      if (isSelected) {
+      if (isSelected || isTarget) {
         g.appendChild(svgEl('rect', 'node-ring' + (isPulsed ? ' svg-focus-pulse' : ''), {
-          x: -4, y: -4, width: NODE_W + 8, height: NODE_H + 8, rx: NODE_RADIUS + 4
+          x: -4, y: -4, width: w + 8, height: h + 8, rx: NODE_RADIUS + 4
         }));
       }
 
-      const rect = svgEl('rect', 'node-card', { width: NODE_W, height: NODE_H, rx: NODE_RADIUS });
-      // Left accent stripe follows the card's rounded corners.
-      const r = NODE_RADIUS;
-      const stripe = svgEl('path', 'node-stripe', {
-        d: `M ${r} 0 H 6 V ${NODE_H} H ${r} A ${r} ${r} 0 0 1 0 ${NODE_H - r} V ${r} A ${r} ${r} 0 0 1 ${r} 0 Z`
-      });
-      const kindText = svgEl('text', 'node-kind', { x: NODE_PAD, y: 26 });
-      kindText.textContent = `${node.kind} · ${node.redundant ? 'HA' : 'Single'}`;
-      const titleText = svgEl('text', 'node-title', { x: NODE_PAD, y: 50 });
-      titleText.textContent = fitText(node.label, 14, NODE_W - NODE_PAD - 12);
-      g.append(rect, stripe, kindText, titleText);
+      const shape = nodeShape(node.kind, w, h);
+      const textW = shape.textRight - shape.textX;
+      const kindText = svgEl('text', 'node-kind', { x: shape.textX, y: shape.midY - 10 });
+      const kindLabel = `${node.kind} · ${node.redundant ? 'HA' : 'Single'}`;
+      const kindChars = Math.floor(textW / 6.1); // 10px monospace advance
+      kindText.textContent = kindLabel.length > kindChars ? node.kind : kindLabel;
+      const titleText = svgEl('text', 'node-title', { x: shape.textX, y: shape.midY + 14 });
+      titleText.textContent = fitText(node.label, 14, textW);
+      g.append(...shape.parts, kindText, titleText);
 
       if (isBlocker || isWarn) {
-        const alertText = svgEl('text', 'node-alert', { x: NODE_W - 4, y: -8 });
+        const alertText = svgEl('text', 'node-alert', { x: w - 4, y: -8 });
         alertText.textContent = isBlocker ? 'BLOCKER' : 'SPOF';
         g.appendChild(alertText);
       }
 
-      // 4 Hover Connection Ports (Drag to connect!)
-      [
-        { cx: NODE_W / 2, cy: 0 },
-        { cx: NODE_W, cy: NODE_H / 2 },
-        { cx: NODE_W / 2, cy: NODE_H },
-        { cx: 0, cy: NODE_H / 2 }
-      ].forEach(pt => {
-        const dot = svgEl('circle', 'port-dot', { cx: pt.cx, cy: pt.cy, r: 6 });
-        dot.addEventListener('pointerdown', (e) => {
-          if (mode !== 'select' || spaceDown || e.button !== 0) return;
-          e.stopPropagation();
-          portDrag = {
-            fromId: node.id,
-            startX: node.x + pt.cx,
-            startY: node.y + pt.cy,
-            curX: node.x + pt.cx,
-            curY: node.y + pt.cy
-          };
-          renderBoard();
-        });
-        g.appendChild(dot);
+      [[w / 2, 0], [w, h / 2], [w / 2, h], [0, h / 2]].forEach(([cx, cy]) => {
+        g.appendChild(svgEl('circle', 'port-dot', { cx, cy, r: 6 }));
       });
 
-      g.addEventListener('pointerdown', (e) => {
-        if (mode !== 'select' || spaceDown || e.button !== 0) return;
-        e.stopPropagation();
-        selectedEdgeIdx = null;
-        selectedStickyId = null;
-        selectedNodeId = node.id;
-        const pt = clientToWorld(e);
-        draggingNode = { node, offsetX: pt.x - node.x, offsetY: pt.y - node.y, moved: false };
-        renderInspector();
-        renderBoard();
-      });
-
+      if (isSelected && isSole) {
+        g.appendChild(svgEl('rect', 'resize-handle', { x: w - 3, y: h - 3, width: 12, height: 12, rx: 3 }));
+      }
       nodeLayer.appendChild(g);
     });
+
+    // 6. Free Text Labels
+    textLabels.forEach(label => {
+      const { w, h } = textRect(label);
+      const g = svgEl('g', 'text-label' + (selectedTextIds.has(label.id) ? ' selected' : ''), {
+        transform: `translate(${label.x}, ${label.y})`, 'data-item': 'text', 'data-id': label.id
+      });
+      const txt = svgEl('text', 'text-label-text', { x: TEXT_PAD, y: 19 });
+      txt.textContent = label.text;
+      g.append(svgEl('rect', 'text-label-box', { width: w, height: h, rx: 5 }), txt);
+      textLayer.appendChild(g);
+    });
+
+    // 7. Marquee
+    if (gesture && gesture.type === 'marquee' && gesture.moved) {
+      const { x, y, w, h } = marqueeRect(gesture);
+      marqueeLayer.appendChild(svgEl('rect', 'marquee-box', { x, y, width: w, height: h }));
+    }
 
     pulseTarget = null;
     applyViewport();
   }
 
-  // Canvas pointer & wheel interactions
+  /* ---------- Canvas gestures ---------- */
+  const DRAG_SLOP = 3; // screen px before a press counts as a drag
+
+  function marqueeRect(g) {
+    return { x: Math.min(g.start.x, g.cur.x), y: Math.min(g.start.y, g.cur.y), w: Math.abs(g.cur.x - g.start.x), h: Math.abs(g.cur.y - g.start.y) };
+  }
+
+  function updateMarqueeSelection() {
+    const m = marqueeRect(gesture);
+    const hits = (r) => r.x <= m.x + m.w && r.x + r.w >= m.x && r.y <= m.y + m.h && r.y + r.h >= m.y;
+    const apply = (set, base, items, rectOf) => {
+      set.clear();
+      base.forEach(id => set.add(id));
+      items.forEach(item => { if (hits(rectOf(item))) set.add(item.id); });
+    };
+    apply(selectedNodeIds, gesture.base.node, board.nodes, nodeRect);
+    apply(selectedStickyIds, gesture.base.sticky, stickies, stickyRect);
+    apply(selectedTextIds, gesture.base.text, textLabels, textRect);
+  }
+
+  function itemAtTarget(target) {
+    const g = target instanceof Element && svg.contains(target) ? target.closest('[data-item]') : null;
+    return g && { type: g.dataset.item, id: g.dataset.id };
+  }
+
+  function removeItem(type, id) {
+    if (type === 'node') {
+      board.nodes = board.nodes.filter(n => n.id !== id);
+      board.edges = board.edges.filter(e => e.from !== id && e.to !== id);
+      delete nodeSizes[id];
+    } else if (type === 'edge') {
+      board.edges.splice(Number(id), 1);
+    } else if (type === 'sticky') {
+      stickies = stickies.filter(s => s.id !== id);
+    } else if (type === 'text') {
+      textLabels = textLabels.filter(t => t.id !== id);
+    } else if (type === 'stroke') {
+      freehandPaths.splice(Number(id), 1);
+    }
+  }
+
+  function eraseAt(clientX, clientY) {
+    const item = itemAtTarget(document.elementFromPoint(clientX, clientY));
+    if (!item) return;
+    if (!gesture.moved) { pushUndo(); gesture.moved = true; }
+    removeItem(item.type, item.id);
+    if (item.type === 'node' || item.type === 'edge') gesture.boardChanged = true;
+    renderBoard(); // synchronous: the next sample hit-tests the updated DOM
+  }
+
+  function eraseAlong(e) {
+    const { lastX, lastY } = gesture;
+    const steps = Math.floor(Math.hypot(e.clientX - lastX, e.clientY - lastY) / 4);
+    if (steps === 0) return;
+    for (let i = 1; i <= steps; i++) {
+      eraseAt(lastX + ((e.clientX - lastX) * i) / steps, lastY + ((e.clientY - lastY) * i) / steps);
+    }
+    gesture.lastX = e.clientX;
+    gesture.lastY = e.clientY;
+  }
+
+  function connectNodes(fromId, target) {
+    if (board.edges.some(edge => edge.from === fromId && edge.to === target.id)) return false;
+    pushUndo();
+    board.edges.push({
+      from: fromId,
+      to: target.id,
+      callMode: target.kind === 'QUEUE' ? 'ASYNC' : 'SYNC',
+      hasTimeoutOrCb: target.kind !== 'EXTERNAL_API'
+    });
+    return true;
+  }
+
+  // Ends whatever is in progress and repaints. Edits made so far stay (and stay undoable).
+  function endGesture() {
+    const ended = gesture;
+    gesture = null;
+    refreshCursor();
+    if (ended && ended.boardChanged) {
+      auditBoardLive();
+    } else {
+      renderInspector();
+      renderBoard();
+    }
+  }
+
+  function placeText(pt) {
+    const x = snap(pt.x);
+    const y = snap(pt.y - TEXT_H / 2);
+    openInlineEditor(x, y, '', (val) => {
+      pushUndo();
+      const label = { id: newId('t'), x, y, text: val };
+      textLabels.push(label);
+      setMode('select');
+      selectOnly('text', label.id);
+      renderInspector();
+      renderBoard();
+    });
+  }
+
+  function editItem(type, item) {
+    const field = type === 'node' ? 'label' : 'text';
+    const [dx, dy] = type === 'node' ? [10, 24] : type === 'sticky' ? [8, 8] : [0, -4];
+    openInlineEditor(item.x + dx, item.y + dy, item[field], (val) => {
+      if (val === item[field]) return;
+      pushUndo();
+      item[field] = val;
+      renderInspector();
+      renderBoard();
+    });
+  }
+
   svg.addEventListener('wheel', (e) => {
     e.preventDefault();
+    if (closeInlineEditor) closeInlineEditor(true); // it is positioned in screen space
     const { vbX, vbY } = clientToWorld(e);
     zoomAt(vbX, vbY, e.deltaY < 0 ? 1.1 : 0.9);
   }, { passive: false });
 
   svg.addEventListener('pointerdown', (e) => {
+    if (e.button > 1 || (gesture && !gesture.awaiting)) return;
+    if (closeInlineEditor) closeInlineEditor(true);
+    const pt = clientToWorld(e);
+    const press = { pointerId: e.pointerId, start: pt, cur: pt, clientX: e.clientX, clientY: e.clientY, moved: false };
+
     if (e.button === 1 || mode === 'pan' || spaceDown) {
-      const pt = clientToWorld(e);
-      panning = { startVbX: pt.vbX, startVbY: pt.vbY, origX: view.x, origY: view.y };
-      svg.style.cursor = 'grabbing';
+      gesture = { ...press, type: 'pan', origX: view.x, origY: view.y };
+      refreshCursor();
       return;
     }
     if (mode === 'pen') {
       pushUndo();
-      const pt = clientToWorld(e);
-      activePenStroke = { color: penColor, points: [{ x: pt.x, y: pt.y }] };
-      freehandPaths.push(activePenStroke);
+      gesture = { ...press, type: 'pen', stroke: { color: penColor, points: [{ x: pt.x, y: pt.y }] } };
+      freehandPaths.push(gesture.stroke);
       renderBoard();
       return;
     }
-    selectedNodeId = null;
-    selectedEdgeIdx = null;
-    selectedStickyId = null;
+    if (mode === 'eraser') {
+      gesture = { ...press, type: 'erase', lastX: e.clientX, lastY: e.clientY };
+      eraseAt(e.clientX, e.clientY);
+      return;
+    }
+
+    const item = itemAtTarget(e.target);
+    if (mode === 'text') {
+      const label = item && item.type === 'text' && textLabels.find(t => t.id === item.id);
+      if (label) editItem('text', label); else placeText(pt);
+      return;
+    }
+    if (mode === 'arrow') {
+      if (gesture) { // second click of click-to-click connecting
+        gesture = { ...gesture, awaiting: false, secondClick: true, pointerId: e.pointerId, cur: pt };
+      } else {
+        const node = nodeAt(pt, 10);
+        if (node) gesture = { ...press, type: 'connect', fromId: node.id };
+      }
+      renderBoard();
+      return;
+    }
+
+    // Select mode
+    if (item && item.type === 'node') {
+      if (e.target.classList.contains('port-dot')) {
+        gesture = { ...press, type: 'connect', fromId: item.id };
+        renderBoard();
+        return;
+      }
+      if (e.target.classList.contains('resize-handle')) {
+        const { w, h } = nodeRect(board.nodes.find(n => n.id === item.id));
+        gesture = { ...press, type: 'resize', nodeId: item.id, w, h };
+        return;
+      }
+    }
+    if (item && item.type === 'edge') {
+      clearSelection();
+      selectedEdgeIdx = Number(item.id);
+    } else if (item && selectionSets[item.type]) {
+      const set = selectionSets[item.type];
+      selectedEdgeIdx = null;
+      const wasSelected = set.has(item.id);
+      if (e.shiftKey && wasSelected) {
+        set.delete(item.id);
+      } else {
+        if (e.shiftKey) set.add(item.id);
+        else if (!wasSelected) selectOnly(item.type, item.id);
+        const items = [
+          ...board.nodes.filter(n => selectedNodeIds.has(n.id)),
+          ...stickies.filter(s => selectedStickyIds.has(s.id)),
+          ...textLabels.filter(t => selectedTextIds.has(t.id))
+        ].map(ref => ({ ref, x: ref.x, y: ref.y }));
+        // Pressing one item of a group keeps the group for dragging; a plain click narrows to that item.
+        gesture = { ...press, type: 'drag', items, anchor: items.find(i => i.ref.id === item.id), item, narrowOnClick: wasSelected };
+      }
+    } else {
+      if (!e.shiftKey) clearSelection();
+      selectedEdgeIdx = null;
+      gesture = {
+        ...press,
+        type: 'marquee',
+        base: { node: [...selectedNodeIds], sticky: [...selectedStickyIds], text: [...selectedTextIds] }
+      };
+    }
     renderInspector();
     renderBoard();
   });
@@ -1039,103 +1318,93 @@
   // Selecting re-renders the board on pointerdown, which removes the pressed element, so browsers
   // never dispatch click/dblclick. Use the second mousedown and hit-test the board model instead.
   svg.addEventListener('mousedown', (e) => {
-    if (e.detail !== 2 || e.button !== 0 || mode !== 'select' || spaceDown || portDrag) return;
-    e.preventDefault(); // keep focus in the editor opened below
-    draggingNode = null;
-    draggingSticky = null;
+    // Middle button would start autoscroll; an editor opened by this press must keep its focus.
+    if (e.button === 1 || !inlineEditor.hidden) { e.preventDefault(); return; }
+    if (e.detail !== 2 || e.button !== 0 || mode !== 'select' || spaceDown) return;
+    if (gesture && (gesture.type === 'connect' || gesture.type === 'resize')) return;
     const pt = clientToWorld(e);
-    const hit = (x, y, w, h) => pt.x >= x && pt.x <= x + w && pt.y >= y && pt.y <= y + h;
-    const node = [...board.nodes].reverse().find(n => hit(n.x, n.y, NODE_W, NODE_H));
-    if (node) {
-      openInlineEditor(node.x + 10, node.y + 24, node.label, (val) => {
-        pushUndo();
-        node.label = val;
-        renderInspector();
-        renderBoard();
-      });
-      return;
-    }
-    const st = [...stickies].reverse().find(s => hit(s.x, s.y, STICKY_W, STICKY_H));
-    if (st) {
-      openInlineEditor(st.x + 8, st.y + 8, st.text, (val) => {
-        pushUndo();
-        st.text = val;
-        renderBoard();
-      });
-    }
+    const topmost = (items, rectOf) => [...items].reverse().find(item => contains(rectOf(item), pt));
+    const text = topmost(textLabels, textRect);
+    const node = !text && nodeAt(pt);
+    const sticky = !text && !node && topmost(stickies, stickyRect);
+    const item = text || node || sticky;
+    if (!item) return;
+    e.preventDefault();
+    endGesture();
+    editItem(text ? 'text' : node ? 'node' : 'sticky', item);
   });
 
   window.addEventListener('pointermove', (e) => {
-    if (panning) {
-      const pt = clientToWorld(e);
-      view.x = panning.origX + (pt.vbX - panning.startVbX);
-      view.y = panning.origY + (pt.vbY - panning.startVbY);
+    if (!gesture || (e.pointerId !== gesture.pointerId && !gesture.awaiting)) return;
+    if (e.buttons === 0 && !gesture.awaiting) { endGesture(); return; } // the release was never delivered
+    const pt = clientToWorld(e);
+    gesture.cur = pt;
+
+    if (gesture.type === 'pan') {
+      view.x = gesture.origX + (pt.vbX - gesture.start.vbX);
+      view.y = gesture.origY + (pt.vbY - gesture.start.vbY);
       applyViewport();
       return;
     }
-    if (portDrag) {
-      const pt = clientToWorld(e);
-      portDrag.curX = pt.x;
-      portDrag.curY = pt.y;
-      renderBoard();
+    if (gesture.type === 'erase') { eraseAlong(e); return; }
+    if (gesture.type === 'pen') {
+      const { points } = gesture.stroke;
+      const last = points[points.length - 1];
+      if (Math.hypot(pt.x - last.x, pt.y - last.y) * view.scale < 1.5) return;
+      points.push({ x: pt.x, y: pt.y });
+      requestRender();
       return;
     }
-    if (draggingNode) {
-      if (!draggingNode.moved) { pushUndo(); draggingNode.moved = true; }
-      const pt = clientToWorld(e);
-      draggingNode.node.x = snap(pt.x - draggingNode.offsetX);
-      draggingNode.node.y = snap(pt.y - draggingNode.offsetY);
-      renderBoard();
+
+    const isPastSlop = Math.hypot(e.clientX - gesture.clientX, e.clientY - gesture.clientY) >= DRAG_SLOP;
+    if (gesture.type === 'connect') {
+      gesture.moved = gesture.moved || isPastSlop;
+      requestRender();
       return;
     }
-    if (draggingSticky) {
-      if (!draggingSticky.moved) { pushUndo(); draggingSticky.moved = true; }
-      const pt = clientToWorld(e);
-      draggingSticky.st.x = snap(pt.x - draggingSticky.offsetX);
-      draggingSticky.st.y = snap(pt.y - draggingSticky.offsetY);
-      renderBoard();
-      return;
+    if (!gesture.moved && !isPastSlop) return;
+    gesture.moved = true;
+
+    if (gesture.type === 'marquee') {
+      updateMarqueeSelection();
+    } else if (gesture.type === 'drag') {
+      // Snap the grabbed item and shift the rest by the same amount, so the group keeps its layout.
+      const { anchor } = gesture;
+      const dx = snap(anchor.x + pt.x - gesture.start.x) - anchor.x;
+      const dy = snap(anchor.y + pt.y - gesture.start.y) - anchor.y;
+      if (anchor.ref.x === anchor.x + dx && anchor.ref.y === anchor.y + dy) return;
+      if (!gesture.hasUndo) { pushUndo(); gesture.hasUndo = true; }
+      gesture.items.forEach(i => { i.ref.x = i.x + dx; i.ref.y = i.y + dy; });
+    } else if (gesture.type === 'resize') {
+      const fit = (v, min, max) => Math.max(min, Math.min(max, Math.round(v / 4) * 4));
+      const w = fit(gesture.w + pt.x - gesture.start.x, NODE_MIN_W, NODE_MAX_W);
+      const h = fit(gesture.h + pt.y - gesture.start.y, NODE_MIN_H, NODE_MAX_H);
+      const now = nodeRect(board.nodes.find(n => n.id === gesture.nodeId));
+      if (now.w === w && now.h === h) return;
+      if (!gesture.hasUndo) { pushUndo(); gesture.hasUndo = true; }
+      nodeSizes[gesture.nodeId] = { w, h };
     }
-    if (activePenStroke) {
-      const pt = clientToWorld(e);
-      activePenStroke.points.push({ x: pt.x, y: pt.y });
-      renderBoard();
-    }
+    requestRender();
   });
 
   window.addEventListener('pointerup', (e) => {
-    if (panning) {
-      panning = null;
-      svg.style.cursor = spaceDown ? 'grab' : restCursor();
-    }
-    if (portDrag) {
-      const pt = clientToWorld(e);
-      const target = board.nodes.find(n =>
-        n.id !== portDrag.fromId &&
-        pt.x >= n.x - 10 && pt.x <= n.x + NODE_W + 10 &&
-        pt.y >= n.y - 10 && pt.y <= n.y + NODE_H + 10
-      );
-      if (target) {
-        const exists = board.edges.some(edge => edge.from === portDrag.fromId && edge.to === target.id);
-        if (!exists) {
-          pushUndo();
-          board.edges.push({
-            from: portDrag.fromId,
-            to: target.id,
-            callMode: target.kind === 'QUEUE' ? 'ASYNC' : 'SYNC',
-            hasTimeoutOrCb: target.kind !== 'EXTERNAL_API'
-          });
-          portDrag = null;
-          auditBoardLive();
-          return;
-        }
+    if (!gesture || gesture.awaiting || e.pointerId !== gesture.pointerId) return;
+    if (gesture.type === 'connect') {
+      const target = nodeAt(clientToWorld(e), 10);
+      if (target && target.id !== gesture.fromId) {
+        gesture.boardChanged = connectNodes(gesture.fromId, target);
+      } else if (mode === 'arrow' && !gesture.moved && !gesture.secondClick) {
+        gesture.awaiting = true; // plain click on a node: the next click picks the target
+        return;
       }
-      portDrag = null;
-      renderBoard();
+    } else if (gesture.type === 'drag' && !gesture.moved && gesture.narrowOnClick && !e.shiftKey) {
+      selectOnly(gesture.item.type, gesture.item.id);
     }
-    draggingNode = null;
-    draggingSticky = null;
-    activePenStroke = null;
+    endGesture();
+  });
+
+  window.addEventListener('pointercancel', (e) => {
+    if (gesture && e.pointerId === gesture.pointerId) endGesture();
   });
 
   // Keyboard shortcuts (Space=Pan, Delete=Remove, Ctrl+Z/Y=Undo/Redo, ?=Help)
@@ -1144,22 +1413,37 @@
     // Off the whiteboard, Space keeps its native role (scrolling, pressing the focused button).
     if (document.querySelector('dialog[open]') || !screens.room.classList.contains('active')) return;
     if (e.target.closest('.room-bar, .chat-pane, .popover')) return;
-    if (e.code === 'Space') { e.preventDefault(); spaceDown = true; if (!panning) svg.style.cursor = 'grab'; }
-    if (e.key === '?') { e.preventDefault(); shortcutsDialog.showModal(); }
-    if (e.key === 'Delete' || e.key === 'Backspace') { deleteSelected(); }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); doUndo(); }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); doRedo(); }
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.code === 'Space') { e.preventDefault(); spaceDown = true; refreshCursor(); return; }
+    if (e.key === 'Escape') {
+      if (gesture) { endGesture(); return; }
+      clearSelection();
+      setMode('select');
+      renderInspector();
+      renderBoard();
+      return;
+    }
+    if (gesture && !gesture.awaiting) return; // finish the current drag first
+    if (e.key === '?') { e.preventDefault(); shortcutsDialog.showModal(); return; }
+    if (e.key === 'Delete' || e.key === 'Backspace') { deleteSelected(); return; }
+    if (e.ctrlKey || e.metaKey) {
+      if (e.code === 'KeyZ') { e.preventDefault(); if (e.shiftKey) doRedo(); else doUndo(); }
+      if (e.code === 'KeyY') { e.preventDefault(); doRedo(); }
+      return;
+    }
+    if (e.altKey || e.repeat) return;
     // e.code keeps the shortcuts working while a Korean IME is active.
-    const toolMode = { KeyV: 'select', KeyH: 'pan', KeyP: 'pen' }[e.code];
+    const toolMode = { KeyV: 'select', KeyH: 'pan', KeyA: 'arrow', KeyT: 'text', KeyP: 'pen', KeyE: 'eraser' }[e.code];
     if (toolMode) setMode(toolMode);
-    if (e.code === 'KeyN' && !e.repeat) addSticky();
+    if (e.code === 'KeyN') addSticky();
   });
   window.addEventListener('keyup', (e) => {
-    if (e.code === 'Space') { spaceDown = false; svg.style.cursor = restCursor(); }
+    if (e.code === 'Space') { spaceDown = false; refreshCursor(); }
   });
-  // Releasing Space in another window never reaches us, so do not leave pan mode stuck on.
-  window.addEventListener('blur', () => { spaceDown = false; svg.style.cursor = restCursor(); });
+  // Releases in another window never reach us, so do not leave pan mode or a drag stuck on.
+  window.addEventListener('blur', () => {
+    spaceDown = false;
+    if (gesture) endGesture(); else refreshCursor();
+  });
 
   async function auditBoardLive() {
     renderInspector();
@@ -1229,7 +1513,7 @@
       const completed = t.stageAfterEvaluation === 'COMPLETED';
       const nextPrompt = t.advanced && !completed ? stagePrompts[t.stageAfterEvaluation] || '' : '';
       // The rubric judge appends the next prompt to its reply; show that prompt on its own under the stage divider.
-      const reply = completed ? session.currentPrompt : nextPrompt ? ev.followupQuestion.replace(nextPrompt, () => '') : ev.followupQuestion;
+      const reply = completed ? (ev.followupQuestion || session.currentPrompt) : nextPrompt ? ev.followupQuestion.replace(nextPrompt, () => '') : ev.followupQuestion;
       appendMessage('interviewer', humanize(reply)).append(evidenceDetails(t));
       if (nextPrompt) {
         chatScroll.append(el('p', 'stage-divider', stageLabel(t.stageAfterEvaluation)));
@@ -1475,7 +1759,12 @@
       document.querySelectorAll('.color-dot').forEach(d => d.classList.toggle('active', d === dot));
     });
   });
-  byId('clear-pen-btn').addEventListener('click', () => { pushUndo(); freehandPaths = []; renderBoard(); });
+  byId('clear-pen-btn').addEventListener('click', () => {
+    if (freehandPaths.length === 0) return;
+    pushUndo();
+    freehandPaths = [];
+    renderBoard();
+  });
 
   // New items land near the middle of what is currently visible, cascading so they do not stack exactly.
   function spawnPoint(width, height, count) {
@@ -1488,12 +1777,10 @@
 
   function addSticky() {
     pushUndo();
-    const id = 'st-' + Math.random().toString(36).slice(2, 7);
+    const id = newId('st');
     stickies.push({ id, ...spawnPoint(STICKY_W, STICKY_H, stickies.length), text: '메모' });
-    selectedNodeId = null;
-    selectedEdgeIdx = null;
-    selectedStickyId = id;
     setMode('select');
+    selectOnly('sticky', id);
     renderInspector();
     renderBoard();
   }
@@ -1503,21 +1790,19 @@
     btn.addEventListener('click', () => {
       pushUndo();
       const kind = btn.dataset.kind;
-      const id = 'n-' + Math.random().toString(36).slice(2, 7);
+      const id = newId('n');
       const count = board.nodes.filter(n => n.kind === kind).length + 1;
       board.nodes.push({
         id,
         label: `${NEW_NODE_LABELS[kind]} ${count}`,
         kind,
-        redundant: kind === 'SERVICE',
+        redundant: ['SERVICE', 'GATEWAY', 'CLIENT'].includes(kind),
         ...spawnPoint(NODE_W, NODE_H, board.nodes.length)
       });
-      selectedNodeId = id;
-      selectedEdgeIdx = null;
-      selectedStickyId = null;
       btn.blur(); // so Ctrl+Z right after adding reaches the whiteboard
       closePopovers();
       setMode('select');
+      selectOnly('node', id);
       auditBoardLive();
     });
   });

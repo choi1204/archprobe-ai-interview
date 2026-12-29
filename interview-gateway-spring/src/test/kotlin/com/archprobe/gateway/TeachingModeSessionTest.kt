@@ -121,12 +121,20 @@ class TeachingModeSessionTest {
         )
         val deepDive = sessionService.submitTurn(id, hldAnswer, scaledBoard)
         assertEquals(InterviewStage.DEEP_DIVE, deepDive.currentStage)
-        assertTrue(deepDive.currentPrompt.contains("외부 API 3초 지연"))
+        assertTrue(deepDive.currentPrompt.contains("Step 4 (장애·극한 상황)"))
+        assertTrue(deepDive.currentPrompt.contains("핫 쿠폰"))
 
         val completed = sessionService.submitTurn(id, deepDiveAnswer, null)
         assertEquals(InterviewStage.COMPLETED, completed.currentStage)
         assertEquals(SessionMode.TEACHING_SCALE_UP, completed.sessionMode)
         assertEquals(5, completed.turns.size)
+        assertTrue(lastFollowup(completed).contains("훌륭해요!"))
+
+        // 비쿠폰 시나리오도 2단계 도메인 고유 질문(커서 페이지네이션)을 보존하는지 검증
+        val feedStarted = sessionService.startSession("kr-global-feed-cache-stampede", SessionMode.TEACHING_SCALE_UP)
+        val feedStage2 = sessionService.submitTurn(feedStarted.sessionId, mvpAnswer, null)
+        assertEquals(InterviewStage.API_CONTRACT, feedStage2.currentStage)
+        assertTrue(feedStage2.currentPrompt.contains("커서 페이지네이션"))
     }
 
     @Test

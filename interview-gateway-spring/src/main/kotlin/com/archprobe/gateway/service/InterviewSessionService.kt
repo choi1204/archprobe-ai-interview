@@ -163,7 +163,7 @@ class InterviewSessionService(
 
             val evaluation = when (state.mode) {
                 SessionMode.INTERVIEW -> routed.evaluation
-                SessionMode.TEACHING_SCALE_UP -> TeachingScaleUpGuide.coach(routed.evaluation, transition)
+                SessionMode.TEACHING_SCALE_UP -> TeachingScaleUpGuide.coach(routed.evaluation, transition, blueprint)
             }
 
             val turnRecord = TurnRecord(

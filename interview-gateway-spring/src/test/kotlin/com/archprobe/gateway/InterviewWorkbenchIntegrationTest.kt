@@ -40,7 +40,7 @@ class InterviewWorkbenchIntegrationTest {
         mockMvc.get("/api/v1/scenarios")
             .andExpect {
                 status { isOk() }
-                jsonPath("$.length()") { value(3) }
+                jsonPath("$.length()") { value(13) }
                 jsonPath("$[0].scenarioId") { value("kr-coupon-burst-isolation") }
             }
 

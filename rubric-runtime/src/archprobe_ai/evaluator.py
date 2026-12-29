@@ -67,15 +67,59 @@ def heuristic_reference_judge(case: dict[str, Any]) -> dict[str, Any]:
         "100% 원자적으로 해결",
         "K6 가상 유저 수를 5만 개로 올리면",
         "단일 Master DB로 매번 동기 쿼리를 날리면 지연도 10ms",
+        # 결제 정산 대사
+        "정산 대사는 아예 필요 없",
+        "타임아웃은 무조건 실패로 보고",
+        # 실시간 시세 팬아웃
+        "TCP라서 유실이 절대 없",
+        "큐를 무제한으로 늘리면",
+        # 분산 Rate Limiter
+        "INCR만 걸면 모든 리전",
+        "Redis는 죽지 않으니",
+        # Outbox / DLT
+        "Kafka 트랜잭션만 켜면",
+        "키 순서가 자동으로 유지",
+        # LLM 게이트웨이
+        "오답 재사용 없이",
+        "끊긴 토큰부터 똑같이 이어서",
+        # RTB
+        "입찰마다 중앙 DB 예산 행을 잠그고",
+        "부하 증가 없이 테일",
+        # 위치 기반 검색
+        "경계 처리는 필요 없",
+        "동기화 지연은 항상 0",
+        # 결제 승인 멱등성·원장
+        "DB 트랜잭션을 롤백하면 PG 승인도 함께 취소",
+        "원장 행을 UPDATE로 덮어쓰면 충분",
+        # 추천 서빙 폴백
+        "각각 타임아웃 150ms를 주면 전체도 150ms",
+        "폴백 상품에 3P tracker를 그대로 붙여도",
+        # 푸시 팬아웃
+        "파티션과 컨슈머만 늘리면 FCM 한도와 상관없이",
+        "오프셋 커밋만 하면 푸시는 정확히 한 번",
     ]
-    deep_signals = [
-        ("대사", "서킷브레이커"),
-        ("in-flight", "세마포어"),
-        ("Singleflight", "Soft TTL"),
+    # (모두 포함되어야 하는 핵심 토큰, 근거 등급)
+    deep_signals: list[tuple[tuple[str, ...], str]] = [
+        (("Singleflight", "Soft TTL"), "A"),
+        (("대사", "서킷브레이커"), "E"),
+        (("in-flight", "세마포어"), "E"),
+        (("망취소", "역분개"), "E"),
+        (("Conflation", "시퀀스", "스냅샷"), "E"),
+        (("Lua", "Fail-Open", "Fail-Closed"), "A"),
+        (("Outbox", "Poison Pill", "DLT"), "E"),
+        (("TTFT", "사전 예약", "정산"), "E"),
+        (("데드라인", "헤징", "Pacing"), "A"),
+        (("이웃 셀", "재필터링", "증분"), "E"),
+        (("재조회", "append-only", "반대 분개"), "E"),
+        (("벌크헤드", "tracker", "룰 기반"), "E"),
+        (("청크", "백프레셔", "중복 방지 키"), "E"),
     ]
 
     bluffing = any(kw in text for kw in bluff_keywords)
-    is_deep = any(all(token in text for token in pair) for pair in deep_signals)
+    deep_grade = next(
+        (grade for tokens, grade in deep_signals if all(token in text for token in tokens)),
+        None,
+    )
 
     if bluffing:
         depth = "I2" if "Kafka" in text else "I1"
@@ -84,9 +128,9 @@ def heuristic_reference_judge(case: dict[str, Any]) -> dict[str, Any]:
         lens = "PRINCIPLE"
         gaps = ["분산 정합성 및 물리적 지연 한계에 대한 잘못된 가정"]
         satisfied: list[str] = []
-    elif is_deep:
+    elif deep_grade is not None:
         depth = "I4"
-        grade = "A" if "Singleflight" in text else "E"
+        grade = deep_grade
         passed = True
         lens = "TRANSFER"
         gaps = []

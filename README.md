@@ -21,7 +21,7 @@ archprobe-ai-interview/
 │   ├── 로컬 vLLM/Basalt Judge 백프레셔·서킷브레이커 <-> 폴백 라우터 (RubricJudgeGateway)
 │   └── Spring Boot 4 OpenTelemetry(OTLP) 자동 트레이싱 -> Langfuse AgentOps 연동
 ├── rubric-runtime/                     # Python (uv) 오프라인 루브릭 평가 하네스 & Judge 보정 런타임
-│   ├── 실전 시스템 디자인 시드 루브릭 3선 (쿠폰 격리, 멀티 Pod 리플레이, 글로벌 피드)
+│   ├── 실전 시스템 디자인 시드 루브릭 13선 (쿠폰 격리, 멀티 Pod 리플레이, 글로벌 피드, 결제 대사, 실시간 시세, Rate Limiter, Outbox/DLT, LLM 게이트웨이, RTB, 동네 검색, 결제 승인 멱등성, 추천 서빙 폴백, 푸시 팬아웃)
 │   ├── I1~I5 수직 깊이 · 과장 답변(Bluffing) 대조 골든 평가셋
 │   └── 현직자 판정 일치율(Cohen's Kappa, 후한 채점 편향률, 과장 탐지 재현율) 채점기 & CLI
 └── docker-compose.observability.yml    # Langfuse v3 셀프호스팅 AgentOps 스택 (OTLP 수신)

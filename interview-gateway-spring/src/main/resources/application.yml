@@ -1,6 +1,11 @@
 spring:
   application:
     name: archprobe-interview-gateway
+  servlet:
+    multipart:
+      # 10MB 제한은 ResumePdfParserService가 검증한다 (기본값 1MB로는 일반 이력서 PDF도 거부됨)
+      max-file-size: 11MB
+      max-request-size: 12MB
   ai:
     openai:
       # 기본값은 로컬 Basalt/vLLM OpenAI 호환 서버 (상용 API 사용 시 환경변수로 덮어쓰기)

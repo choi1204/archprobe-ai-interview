@@ -6,9 +6,12 @@ import com.archprobe.gateway.feedback.*
 import com.archprobe.gateway.observability.LangfuseScoreClient
 import com.archprobe.gateway.service.InterviewSessionService
 import com.archprobe.gateway.service.InterviewSessionView
+import com.archprobe.gateway.service.ParsedResumeResponse
+import com.archprobe.gateway.service.ResumePdfParserService
 import com.archprobe.gateway.service.ScenarioCatalogService
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.*
+import org.springframework.web.multipart.MultipartFile
 import org.springframework.web.server.ResponseStatusException
 import java.util.UUID
 
@@ -53,6 +56,7 @@ class InterviewWorkbenchController(
     private val catalogService: ScenarioCatalogService,
     private val sessionService: InterviewSessionService,
     private val langfuseScoreClient: LangfuseScoreClient,
+    private val resumePdfParserService: ResumePdfParserService,
 ) {
     private val feedbackCollector = ExpertCalibrationCollector()
 
@@ -86,6 +90,14 @@ class InterviewWorkbenchController(
                 resumeText = request.resumeText,
                 targetLevel = request.targetLevel,
             )
+        } catch (ex: IllegalArgumentException) {
+            throw ResponseStatusException(HttpStatus.BAD_REQUEST, ex.message)
+        }
+
+    @PostMapping("/resume/parse-pdf")
+    fun parseResumePdf(@RequestParam("file") file: MultipartFile): ParsedResumeResponse =
+        try {
+            resumePdfParserService.parse(file.originalFilename.orEmpty(), file.bytes)
         } catch (ex: IllegalArgumentException) {
             throw ResponseStatusException(HttpStatus.BAD_REQUEST, ex.message)
         }

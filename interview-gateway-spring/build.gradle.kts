@@ -39,6 +39,9 @@ dependencies {
     // Spring AI 2.1 (OpenAI-compatible client: works with local Basalt/vLLM and frontier APIs)
     implementation("org.springframework.ai:spring-ai-starter-model-openai")
 
+    // 이력서 PDF 텍스트 추출
+    implementation("org.apache.pdfbox:pdfbox:3.0.4")
+
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit5")

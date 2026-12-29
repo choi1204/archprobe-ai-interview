@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="langfuse-base-url" content="http://localhost:3000" />
-  <title>ArchProbe AI — 시스템 디자인 스튜디오 & 화이트보드 모의면접</title>
+  <title>ArchProbe AI — 시스템 디자인 모의면접</title>
   <script>
     // Applied before first paint so the saved theme never flashes.
     (() => {
@@ -20,14 +20,18 @@
   <!-- Icon sprite (one stroke weight, currentColor) -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <symbol id="i-select" viewBox="0 0 16 16"><path d="M3 2.5l4 11 1.8-4.7L13.5 7z" /></symbol>
-    <symbol id="i-pan" viewBox="0 0 16 16"><path d="M8 1.5v13M1.5 8h13M6 3.5l2-2 2 2M6 12.5l2 2 2-2M3.5 6l-2 2 2 2M12.5 6l2 2-2 2" /></symbol>
+    <symbol id="i-pan" viewBox="0 0 16 16"><path d="M5 8.5V4a1 1 0 012 0v3.5M7 7V2.8a1 1 0 012 0V7M9 7.2V3.8a1 1 0 012 0V8M11 8V5.8a1 1 0 012 0V10a4.5 4.5 0 01-4.5 4.5c-2 0-3-.8-4-2.3L2.6 9.4a1 1 0 011.6-1.1L5 9.3" /></symbol>
+    <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10" /></symbol>
     <symbol id="i-pen" viewBox="0 0 16 16"><path d="M2.5 13.5l.8-3.3 7.7-7.7 2.5 2.5-7.7 7.7zM9.5 4l2.5 2.5" /></symbol>
     <symbol id="i-note" viewBox="0 0 16 16"><path d="M2.5 2.5h11v7l-4 4h-7zM13.5 9.5h-4v4" /></symbol>
     <symbol id="i-undo" viewBox="0 0 16 16"><path d="M5.5 3L2.5 6l3 3M2.5 6H10a3.5 3.5 0 010 7H6" /></symbol>
     <symbol id="i-redo" viewBox="0 0 16 16"><path d="M10.5 3l3 3-3 3M13.5 6H6a3.5 3.5 0 000 7h4" /></symbol>
+    <symbol id="i-file" viewBox="0 0 16 16"><path d="M9.5 1.5h-6v13h9v-10zM9.5 1.5v3h3M8 12V7.5M6 9.3l2-2 2 2" /></symbol>
   </svg>
-  <header>
-    <div class="nav-left">
+
+  <!-- ==================== STEP 1: ENTRY ==================== -->
+  <section class="screen active" id="screen-home" aria-label="시작 화면">
+    <header class="top-bar">
       <div class="logo">
         <svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
           <path d="M13 7.5L6.5 18.5h13z" />
@@ -35,307 +39,239 @@
         </svg>
         <span>ArchProbe AI</span>
       </div>
-      <nav class="screen-nav" aria-label="화면 전환">
-        <button type="button" class="screen-btn active" data-screen="lobby">① 면접 세팅</button>
-        <button type="button" class="screen-btn" data-screen="room">② 집중 면접실</button>
-        <button type="button" class="screen-btn" data-screen="report">③ 분석 리포트</button>
-      </nav>
-    </div>
-
-    <div class="nav-right">
-      <span id="header-route-badge" class="pill mono">Judge: 대기</span>
-      <span id="alpha-summary-badge" class="pill ok">홀드아웃 0세션 · 현실성 -</span>
-      <button type="button" class="btn-ghost theme-toggle" id="theme-toggle">☀️ 라이트</button>
-    </div>
-  </header>
-
-  <!-- ==================== SCREEN 1: ASCENT-STYLE SETUP LOBBY ==================== -->
-  <section class="screen active" id="screen-lobby" aria-label="면접 세팅 로비">
-    <div class="lobby-wrap">
-      <div class="lobby-inner">
-        <div class="lobby-hero">
-          <h1>어떤 방식으로 시스템 디자인 면접을 시작할까요?</h1>
-          <p>바로 캔버스에 던지지 않고, 시나리오와 도메인 경계·제약 조건을 먼저 합의한 뒤 실전 면접실로 들어갑니다.</p>
-        </div>
-
-        <ol class="onboard-strip" aria-label="ArchProbe 사용 순서">
-          <li>
-            <span class="step-no" aria-hidden="true">01.</span>
-            <div><strong>시나리오·도메인 경계 확인</strong><p>문제를 고르고 트래픽, 지연 목표, 제외 범위를 확인합니다.</p></div>
-          </li>
-          <li>
-            <span class="step-no" aria-hidden="true">02.</span>
-            <div><strong>화이트보드 &amp; 4단계 압박 면접</strong><p>구조를 그리면서 면접관의 꼬리질문에 답합니다.</p></div>
-          </li>
-          <li>
-            <span class="step-no" aria-hidden="true">03.</span>
-            <div><strong>I1~I5 다차원 리포트</strong><p>답변 깊이와 부족했던 근거를 턴별로 돌아봅니다.</p></div>
-          </li>
-        </ol>
-
-        <div class="mode-grid">
-          <button type="button" class="mode-card selected" id="mode-fixed-btn" aria-pressed="true">
-            <div class="mode-card-head">
-              <h3>① 고정 실전 문제 (<span id="lobby-scenario-count">13</span>개 빅테크 사례)</h3>
-              <span class="pill accent">지금 바로 가능</span>
-            </div>
-            <p>국내 빅테크 실전 장애·트래픽 사례를 4단계 스포일러 차단 루브릭과 인터랙티브 화이트보드로 훈련합니다.</p>
-          </button>
-          <button type="button" class="mode-card" id="mode-resume-btn" aria-pressed="false">
-            <div class="mode-card-head">
-              <h3>② 내 이력서 기반 맞춤 압박 면접</h3>
-              <span class="pill accent">지금 바로 가능</span>
-            </div>
-            <p>프로젝트 경험을 붙여 넣으면 기술 스택과 수치를 읽어 맞춤 질문과 화이트보드 초안을 만듭니다.</p>
-          </button>
-        </div>
-
-        <div class="lobby-workspace" id="fixed-setup">
-          <div class="lobby-section">
-            <div class="lobby-section-head">
-              <h2 class="section-title">시나리오 선택</h2>
-              <div class="lobby-controls">
-                <input type="search" id="lobby-search" class="search-input" aria-label="시나리오 검색" placeholder="제목·도메인·키워드 검색..." />
-                <div id="lobby-filters" class="filter-row"></div>
-              </div>
-            </div>
-            <div id="lobby-scenario-grid" class="scenario-grid"></div>
-          </div>
-
-          <div class="setup-preview" id="setup-preview">
-            <div>
-              <h2 id="preview-title">시나리오 로딩 중...</h2>
-              <div class="preview-tags">
-                <span class="pill accent" id="preview-tag">도메인</span>
-                <span class="pill" id="preview-level">Senior</span>
-              </div>
-            </div>
-            <p id="preview-brief" class="preview-brief"></p>
-
-            <dl class="boundary-grid">
-              <div class="b-box">
-                <dt class="k">예상 피크 트래픽</dt>
-                <dd class="v" id="preview-peak">-</dd>
-              </div>
-              <div class="b-box">
-                <dt class="k">목표 응답 지연</dt>
-                <dd class="v" id="preview-latency">-</dd>
-              </div>
-              <div class="b-box">
-                <dt class="k">핵심 불변식</dt>
-                <dd class="v" id="preview-invariant">-</dd>
-              </div>
-            </dl>
-
-            <button type="button" class="btn-primary block" id="start-interview-btn">이 조건으로 면접 시작하기</button>
-
-            <div class="boundary-notes">
-              <div class="note-row">
-                <strong>기존 시스템 경계 &amp; 가정</strong>
-                <span id="preview-boundary">-</span>
-              </div>
-              <div class="note-row">
-                <strong>이번 면접 제외 범위 (Out of Scope)</strong>
-                <span id="preview-out">-</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Mode 2: Resume Custom Setup -->
-        <div class="lobby-workspace resume-setup" id="resume-setup" hidden>
-          <form class="setup-preview" id="resume-form" novalidate>
-            <div class="resume-head">
-              <h2>내 프로젝트 입력</h2>
-              <button type="button" class="btn-ghost" id="resume-sample-btn">샘플 프로젝트 채우기</button>
-            </div>
-            <div class="field">
-              <label for="resume-title">프로젝트 제목</label>
-              <input type="text" id="resume-title" maxlength="80" autocomplete="off" placeholder="예: Redis 기반 멀티 Pod 트래픽 Replay 엔진" />
-            </div>
-            <div class="field">
-              <label for="resume-level">목표 레벨</label>
-              <select id="resume-level">
-                <option selected>Senior Backend (4~6년 차)</option>
-                <option>Staff+ Backend (6년 차+)</option>
-                <option>Mid-Level Backend (2~4년 차)</option>
-              </select>
-            </div>
-            <div class="field">
-              <div class="field-head">
-                <label for="resume-text">이력서 / 프로젝트 경험</label>
-                <span id="resume-count" class="field-count mono">0자 / 최소 30자</span>
-              </div>
-              <textarea id="resume-text" rows="10" aria-describedby="resume-count resume-privacy" placeholder="담당한 역할, 사용한 기술, 트래픽 규모, 개선 수치, 겪었던 장애를 적어 주세요."></textarea>
-              <span id="resume-privacy" class="field-note">입력한 경험 원문은 저장하지 않고, 기술 스택과 수치만 질문에 사용합니다.</span>
-            </div>
-            <p id="resume-error" class="field-error" role="alert"></p>
-            <button type="submit" class="btn-primary block" id="start-resume-btn">내 이력서로 압박 면접 시작하기 →</button>
-          </form>
-
-          <aside class="resume-guide" aria-labelledby="resume-guide-title">
-            <h2 class="section-title" id="resume-guide-title">이렇게 질문합니다</h2>
-            <dl>
-              <div><dt>요구사항</dt><dd>이력서에 적은 수치를 어떤 조건에서 측정했는지 묻습니다.</dd></div>
-              <div><dt>API 계약</dt><dd>재시도와 중복 요청에서도 결과가 같은지 확인합니다.</dd></div>
-              <div><dt>HLD 화이트보드</dt><dd>언급한 기술로 그린 초안에서 취약한 경로를 찾아 고칩니다.</dd></div>
-              <div><dt>Deep Dive</dt><dd>일부만 성공한 장애 상황의 감지와 복구 절차를 파고듭니다.</dd></div>
-            </dl>
-          </aside>
-        </div>
+      <button type="button" class="btn-quiet theme-toggle"></button>
+    </header>
+    <main class="home">
+      <h1>어떤 면접을 연습할까요?</h1>
+      <div class="entry-grid">
+        <button type="button" class="entry-card" id="enter-scenarios-btn">
+          <strong>실전 시스템 디자인 문제</strong>
+          <span>국내 빅테크 13개 실전 사례 · 4단계 압박 면접</span>
+        </button>
+        <button type="button" class="entry-card" id="enter-resume-btn">
+          <strong>이력서 PDF로 맞춤 면접</strong>
+          <span>PDF 업로드 · 프로젝트 자동 추출 · 맞춤 압박 질문</span>
+        </button>
       </div>
-    </div>
+    </main>
   </section>
 
-  <!-- ==================== SCREEN 2: FOCUSED INTERVIEW ROOM ==================== -->
-  <section class="screen" id="screen-room" aria-label="집중 면접실">
+  <!-- ==================== STEP 2-A: SCENARIO PICKER ==================== -->
+  <section class="screen" id="screen-scenarios" aria-label="문제 선택">
+    <header class="top-bar">
+      <button type="button" class="btn-quiet" data-go="home">← 처음으로</button>
+      <h1>실전 시스템 디자인 문제 (<span id="scenario-count">13</span>)</h1>
+      <button type="button" class="btn-quiet theme-toggle"></button>
+    </header>
+    <main class="picker">
+      <div class="picker-list">
+        <input type="search" id="scenario-search" class="search-input" aria-label="문제 검색" placeholder="문제 검색" />
+        <div id="scenario-list" class="scenario-list"></div>
+      </div>
+      <div class="picker-detail" id="scenario-detail" hidden>
+        <h2 id="preview-title"></h2>
+        <dl class="fact-list">
+          <div><dt>피크 트래픽</dt><dd id="preview-peak"></dd></div>
+          <div><dt>목표 지연</dt><dd id="preview-latency"></dd></div>
+          <div><dt>서비스 경계</dt><dd id="preview-boundary"></dd></div>
+        </dl>
+        <button type="button" class="btn-primary" id="start-interview-btn">면접 시작 →</button>
+        <p class="error-text" id="scenario-error" role="alert"></p>
+      </div>
+    </main>
+  </section>
+
+  <!-- ==================== STEP 2-B: RESUME PDF ==================== -->
+  <section class="screen" id="screen-resume-pdf" aria-label="이력서 PDF 업로드">
+    <header class="top-bar">
+      <button type="button" class="btn-quiet" data-go="home">← 처음으로</button>
+      <h1>이력서 PDF로 맞춤 면접</h1>
+      <button type="button" class="btn-quiet theme-toggle"></button>
+    </header>
+    <main class="resume">
+      <div id="resume-upload">
+        <input type="file" id="resume-file" class="visually-hidden" accept="application/pdf,.pdf" />
+        <label for="resume-file" class="dropzone" id="resume-dropzone">
+          <svg class="icon" aria-hidden="true"><use href="#i-file" /></svg>
+          <strong>이력서 PDF를 끌어다 놓거나 클릭해 업로드하세요</strong>
+          <span>최대 10MB</span>
+        </label>
+        <button type="button" class="btn-link" id="resume-sample-btn">샘플 프로젝트로 체험해보기</button>
+      </div>
+      <div class="parsing" id="resume-parsing" role="status" hidden><span class="spinner"></span>PDF 분석 중...</div>
+      <div id="resume-results" hidden>
+        <div class="results-head">
+          <h2 id="resume-results-title" tabindex="-1"></h2>
+          <button type="button" class="btn-link" id="resume-reset-btn">다른 PDF 올리기</button>
+        </div>
+        <div class="project-list" id="project-list"></div>
+        <button type="button" class="btn-primary" id="start-resume-btn" disabled>이 프로젝트로 면접 시작 →</button>
+      </div>
+      <p class="error-text" id="resume-error" role="alert"></p>
+    </main>
+  </section>
+
+  <!-- ==================== STEP 3: INTERVIEW ROOM ==================== -->
+  <section class="screen" id="screen-room" aria-label="면접실">
+    <header class="top-bar room-bar">
+      <button type="button" class="btn-quiet" id="leave-room-btn">← 나가기</button>
+      <h1 id="room-scenario-title"></h1>
+      <div class="stage-dots" id="stage-dots" role="img"></div>
+      <span id="session-timer" class="timer">⏱ 00:00</span>
+      <div class="popover-anchor">
+        <button type="button" class="btn-quiet" data-popover="brief-popover" aria-expanded="false">문제 보기</button>
+        <div class="popover brief-popover" id="brief-popover" hidden>
+          <p id="brief-text"></p>
+          <dl class="fact-list">
+            <div><dt>피크 트래픽</dt><dd id="brief-peak"></dd></div>
+            <div><dt>목표 지연</dt><dd id="brief-latency"></dd></div>
+            <div><dt>핵심 불변식</dt><dd id="brief-invariant"></dd></div>
+            <div><dt>서비스 경계</dt><dd id="brief-boundary"></dd></div>
+            <div><dt>제외 범위</dt><dd id="brief-out"></dd></div>
+            <div id="brief-deferred-row" hidden><dt>Deep Dive 예정</dt><dd id="brief-deferred"></dd></div>
+          </dl>
+        </div>
+      </div>
+      <button type="button" class="btn-quiet strong" id="go-report-btn">종료 &amp; 리포트</button>
+      <div class="popover-anchor">
+        <button type="button" class="btn-quiet" data-popover="settings-popover" aria-expanded="false" aria-label="설정" title="설정">⚙️</button>
+        <div class="popover settings-popover" id="settings-popover" hidden>
+          <button type="button" class="btn-quiet theme-toggle"></button>
+          <label class="check-row"><input type="checkbox" id="dev-toggle" />개발자 정보 (AgentOps)</label>
+          <dl class="fact-list dev-only">
+            <div><dt>Judge</dt><dd id="dev-route">대기</dd></div>
+            <div><dt>홀드아웃</dt><dd id="dev-holdout">-</dd></div>
+            <div><dt>최근 trace</dt><dd id="dev-trace">-</dd></div>
+          </dl>
+        </div>
+      </div>
+    </header>
+
     <div class="room-grid">
-      <!-- LEFT: Google Meet / FigJam-Style Interactive Whiteboard -->
-      <div class="room-left" id="board-pane">
-        <div class="room-subbar">
-          <div class="subbar-left">
-            <strong id="room-scenario-title">시나리오</strong>
-            <span id="room-blocker-badge" class="pill ok">정적 점검 정상</span>
-          </div>
-          <div class="subbar-right">
-            <button type="button" class="btn-ghost" id="toggle-brief-drawer">문제 경계 보기</button>
-            <button type="button" class="btn-ghost" id="audit-board-btn">정적 점검</button>
-          </div>
+      <div class="canvas-wrap" id="canvas-wrap">
+        <svg id="arch-svg" viewBox="0 0 1100 620" aria-label="화이트보드">
+          <defs>
+            <pattern id="dot-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+              <circle cx="2" cy="2" r="1.1" class="grid-dot" />
+            </pattern>
+            <marker id="arrow-normal" viewBox="0 0 10 6" markerUnits="userSpaceOnUse" markerWidth="16" markerHeight="10" refX="8" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L9,3 z" class="mk-sync" />
+            </marker>
+            <marker id="arrow-async" viewBox="0 0 10 6" markerUnits="userSpaceOnUse" markerWidth="16" markerHeight="10" refX="8" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L9,3 z" class="mk-async" />
+            </marker>
+            <marker id="arrow-rep" viewBox="0 0 10 6" markerUnits="userSpaceOnUse" markerWidth="16" markerHeight="10" refX="8" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L9,3 z" class="mk-rep" />
+            </marker>
+            <marker id="arrow-danger" viewBox="0 0 10 6" markerUnits="userSpaceOnUse" markerWidth="16" markerHeight="10" refX="8" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L9,3 z" class="mk-danger" />
+            </marker>
+          </defs>
+          <rect x="-2200" y="-2200" width="5500" height="5020" fill="url(#dot-grid)" id="canvas-bg" />
+          <g id="viewport-group">
+            <g id="sticky-layer"></g>
+            <g id="pen-layer"></g>
+            <g id="edge-layer"></g>
+            <g id="temp-edge-layer"></g>
+            <g id="node-layer"></g>
+          </g>
+        </svg>
+
+        <div class="floating-inspector" id="floating-inspector" hidden></div>
+        <input type="text" id="inline-editor" class="inline-editor" aria-label="이름 편집" hidden />
+
+        <!-- Bottom-left: only while there are findings -->
+        <div class="findings-anchor" id="findings-anchor" hidden>
+          <div class="popover findings-popover" id="findings-popover" hidden></div>
+          <button type="button" class="findings-pill" id="findings-pill" data-popover="findings-popover" aria-expanded="false"></button>
         </div>
 
-        <!-- Collapsible Domain Boundary Quick Reference inside Room -->
-        <div class="brief-drawer" id="room-brief-drawer">
-          <div class="brief-drawer-grid">
-            <div><strong>경계/가정:</strong> <span id="drawer-boundary"></span></div>
-            <div><strong>핵심 수치:</strong> <span id="drawer-metrics" class="mono"></span></div>
-            <div><strong>제외 범위:</strong> <span id="drawer-out"></span></div>
+        <!-- Bottom-center: tool capsule -->
+        <div class="dock-anchor">
+          <div class="popover palette-popover" id="palette-popover" hidden>
+            <button type="button" class="add-node-btn kind-SERVICE" data-kind="SERVICE"><span class="kind-swatch"></span>Svc</button>
+            <button type="button" class="add-node-btn kind-CACHE" data-kind="CACHE"><span class="kind-swatch"></span>Redis</button>
+            <button type="button" class="add-node-btn kind-QUEUE" data-kind="QUEUE"><span class="kind-swatch"></span>Kafka</button>
+            <button type="button" class="add-node-btn kind-DATABASE" data-kind="DATABASE"><span class="kind-swatch"></span>DB</button>
+            <button type="button" class="add-node-btn kind-EXTERNAL_API" data-kind="EXTERNAL_API"><span class="kind-swatch"></span>External</button>
           </div>
-          <div id="deferred-topics" class="deferred-row"></div>
-        </div>
-
-        <!-- Stage Coach Strip -->
-        <div class="coach-strip" id="coach-strip">
-          <span id="coach-text">🧭 노드 위 파란 점을 드래그하면 바로 화살표로 연결됩니다. 더블클릭으로 이름 수정, 휠로 확대/축소, Space+드래그로 화면 이동!</span>
-          <div class="coach-actions">
-            <button type="button" class="btn-xs" id="undo-btn" title="실행 취소 (Ctrl+Z)" aria-label="실행 취소"><svg class="icon" aria-hidden="true"><use href="#i-undo" /></svg></button>
-            <button type="button" class="btn-xs" id="redo-btn" title="다시 실행 (Ctrl+Y)" aria-label="다시 실행"><svg class="icon" aria-hidden="true"><use href="#i-redo" /></svg></button>
+          <div class="pen-colors" id="pen-colors" hidden>
+            <button type="button" class="color-dot pen-ink active" data-color="ink" aria-label="기본색 펜"></button>
+            <button type="button" class="color-dot pen-blue" data-color="blue" aria-label="파란색 펜"></button>
+            <button type="button" class="color-dot pen-amber" data-color="amber" aria-label="노란색 펜"></button>
+            <button type="button" class="color-dot pen-red" data-color="red" aria-label="빨간색 펜"></button>
+            <button type="button" class="btn-quiet" id="clear-pen-btn">모두 지우기</button>
           </div>
-        </div>
-
-        <div class="canvas-wrap" id="canvas-wrap">
-          <svg id="arch-svg" viewBox="0 0 1100 620">
-            <defs>
-              <pattern id="dot-grid" width="24" height="24" patternUnits="userSpaceOnUse">
-                <circle cx="2" cy="2" r="1.1" class="grid-dot" />
-              </pattern>
-              <marker id="arrow-normal" viewBox="0 0 10 6" markerUnits="userSpaceOnUse" markerWidth="16" markerHeight="10" refX="8" refY="3" orient="auto">
-                <path d="M0,0 L0,6 L9,3 z" class="mk-sync" />
-              </marker>
-              <marker id="arrow-async" viewBox="0 0 10 6" markerUnits="userSpaceOnUse" markerWidth="16" markerHeight="10" refX="8" refY="3" orient="auto">
-                <path d="M0,0 L0,6 L9,3 z" class="mk-async" />
-              </marker>
-              <marker id="arrow-rep" viewBox="0 0 10 6" markerUnits="userSpaceOnUse" markerWidth="16" markerHeight="10" refX="8" refY="3" orient="auto">
-                <path d="M0,0 L0,6 L9,3 z" class="mk-rep" />
-              </marker>
-              <marker id="arrow-danger" viewBox="0 0 10 6" markerUnits="userSpaceOnUse" markerWidth="16" markerHeight="10" refX="8" refY="3" orient="auto">
-                <path d="M0,0 L0,6 L9,3 z" class="mk-danger" />
-              </marker>
-            </defs>
-            <rect x="-2200" y="-2200" width="5500" height="5020" fill="url(#dot-grid)" id="canvas-bg" />
-            <g id="viewport-group">
-              <g id="sticky-layer"></g>
-              <g id="pen-layer"></g>
-              <g id="edge-layer"></g>
-              <g id="temp-edge-layer"></g>
-              <g id="node-layer"></g>
-            </g>
-          </svg>
-
-          <!-- Floating Contextual Inspector (Only appears when node/edge is selected) -->
-          <div class="floating-inspector" id="floating-inspector" hidden></div>
-
-          <!-- Inline Double-Click Text Editor Overlay -->
-          <input type="text" id="inline-editor" class="inline-editor" aria-label="이름 편집" hidden />
-
-          <!-- Zoom Controls (Bottom-Right) -->
-          <div class="zoom-pill">
-            <button type="button" id="zoom-out-btn" title="축소" aria-label="축소">−</button>
-            <span id="zoom-label" class="mono">100%</span>
-            <button type="button" id="zoom-in-btn" title="확대" aria-label="확대">+</button>
-            <button type="button" id="zoom-reset-btn" title="화면 맞춤">맞춤</button>
-            <button type="button" id="shortcuts-btn" title="키보드 단축키 (?)" aria-label="키보드 단축키 보기" aria-haspopup="dialog">?</button>
-          </div>
-
-          <!-- Google Meet / FigJam Floating Bottom Dock -->
           <div class="floating-dock" role="toolbar" aria-label="화이트보드 도구">
-            <button type="button" class="dock-btn active" data-mode="select" title="선택/이동 (V)"><svg class="icon" aria-hidden="true"><use href="#i-select" /></svg>선택</button>
-            <button type="button" class="dock-btn" data-mode="pan" title="캔버스 이동 (Space)"><svg class="icon" aria-hidden="true"><use href="#i-pan" /></svg>이동</button>
-            <button type="button" class="dock-btn" data-mode="pen" title="자유 펜 (P)"><svg class="icon" aria-hidden="true"><use href="#i-pen" /></svg>펜</button>
-            <div class="pen-colors" id="pen-colors" hidden>
-              <button type="button" class="color-dot pen-ink active" data-color="ink" aria-label="기본색 펜"></button>
-              <button type="button" class="color-dot pen-blue" data-color="blue" aria-label="파란색 펜"></button>
-              <button type="button" class="color-dot pen-amber" data-color="amber" aria-label="노란색 펜"></button>
-              <button type="button" class="color-dot pen-red" data-color="red" aria-label="빨간색 펜"></button>
-              <button type="button" class="dock-btn" id="clear-pen-btn" title="펜 지우기">지우기</button>
-            </div>
-            <button type="button" class="dock-btn" id="add-sticky-btn" title="스티커 메모 추가"><svg class="icon" aria-hidden="true"><use href="#i-note" /></svg>메모</button>
-            <div class="dock-sep"></div>
-            <button type="button" class="dock-btn add-node-btn kind-SERVICE" data-kind="SERVICE" title="서비스 노드 추가"><span class="kind-swatch"></span>서비스</button>
-            <button type="button" class="dock-btn add-node-btn kind-CACHE" data-kind="CACHE" title="Redis 노드 추가"><span class="kind-swatch"></span>Redis</button>
-            <button type="button" class="dock-btn add-node-btn kind-QUEUE" data-kind="QUEUE" title="Kafka 노드 추가"><span class="kind-swatch"></span>Kafka</button>
-            <button type="button" class="dock-btn add-node-btn kind-DATABASE" data-kind="DATABASE" title="DB 노드 추가"><span class="kind-swatch"></span>DB</button>
-            <button type="button" class="dock-btn add-node-btn kind-EXTERNAL_API" data-kind="EXTERNAL_API" title="외부 노드 추가"><span class="kind-swatch"></span>외부</button>
+            <button type="button" class="dock-btn active" data-mode="select" title="선택 (V)" aria-label="선택"><svg class="icon" aria-hidden="true"><use href="#i-select" /></svg></button>
+            <button type="button" class="dock-btn" data-mode="pan" title="화면 이동 (H 또는 Space+드래그)" aria-label="화면 이동"><svg class="icon" aria-hidden="true"><use href="#i-pan" /></svg></button>
+            <button type="button" class="dock-btn" data-popover="palette-popover" aria-expanded="false" title="컴포넌트 추가"><svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>추가</button>
+            <button type="button" class="dock-btn" data-mode="pen" title="펜 (P)" aria-label="펜"><svg class="icon" aria-hidden="true"><use href="#i-pen" /></svg></button>
+            <button type="button" class="dock-btn" id="add-sticky-btn" title="메모 추가 (N)" aria-label="메모 추가"><svg class="icon" aria-hidden="true"><use href="#i-note" /></svg></button>
+            <span class="dock-pair">
+              <button type="button" class="dock-btn" id="undo-btn" title="실행 취소 (Ctrl+Z)" aria-label="실행 취소"><svg class="icon" aria-hidden="true"><use href="#i-undo" /></svg></button>
+              <button type="button" class="dock-btn" id="redo-btn" title="다시 실행 (Ctrl+Y)" aria-label="다시 실행"><svg class="icon" aria-hidden="true"><use href="#i-redo" /></svg></button>
+            </span>
           </div>
         </div>
 
-        <!-- Compact Findings Strip -->
-        <div class="findings-strip" id="findings-strip"></div>
+        <!-- Bottom-right: zoom -->
+        <div class="zoom-pill">
+          <button type="button" id="zoom-label" title="100%로 되돌리기">100%</button>
+          <button type="button" id="shortcuts-btn" title="단축키 (?)" aria-label="단축키 보기" aria-haspopup="dialog">?</button>
+        </div>
       </div>
 
-      <!-- RIGHT: Focused Interviewer Chat -->
-      <div class="room-right">
-        <div class="stepper-bar" id="stage-bar" aria-label="4단계 진행 상태"></div>
-
-        <div class="timer-bar">
-          <span id="session-timer" class="mono">⏱ 00:00</span>
-          <button type="button" class="btn-xs" id="go-report-btn">리포트 보기</button>
-        </div>
-
+      <div class="chat-pane">
         <div class="chat-scroll" id="chat-scroll"></div>
-
-        <div class="composer">
-          <div class="hint-chips" id="hint-chips"></div>
-          <textarea id="answer-input" aria-label="면접 답변" placeholder="설계 근거를 설명하거나, 애매한 도메인 경계는 면접관에게 직접 되물어보세요... (Ctrl+Enter 제출)"></textarea>
-          <div class="composer-footer">
-            <span id="status-msg" class="status-text" role="status">준비 완료</span>
-            <button type="button" id="submit-turn-btn" class="btn-primary btn-sm">화이트보드 + 답변 제출</button>
+        <div class="composer" id="composer">
+          <div class="hint-panel" id="hint-panel" hidden></div>
+          <div class="composer-box">
+            <textarea id="answer-input" rows="3" aria-label="면접 답변" placeholder="답변을 입력하세요"></textarea>
+            <div class="composer-row">
+              <button type="button" class="btn-quiet" id="hint-btn" title="힌트" aria-label="힌트" aria-expanded="false">💡</button>
+              <span id="status-msg" class="status-text" role="status"></span>
+              <button type="button" id="submit-turn-btn" class="btn-primary btn-sm" title="Ctrl+Enter">보내기</button>
+            </div>
           </div>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- ==================== SCREEN 3: ASCENT-STYLE ANALYTICS REPORT ==================== -->
+  <!-- ==================== STEP 4: REPORT ==================== -->
   <section class="screen" id="screen-report" aria-label="면접 분석 리포트">
-    <div class="report-wrap">
-      <div class="report-inner" id="report-content"></div>
-    </div>
+    <header class="top-bar">
+      <button type="button" class="btn-quiet" id="back-to-room-btn">← 면접실로</button>
+      <h1>분석 리포트</h1>
+      <button type="button" class="btn-quiet" data-go="home">처음으로</button>
+      <button type="button" class="btn-quiet theme-toggle"></button>
+    </header>
+    <main class="report" id="report-content"></main>
   </section>
 
-  <!-- Whiteboard Keyboard Shortcuts -->
-  <dialog class="shortcuts-dialog" id="shortcuts-dialog" aria-labelledby="shortcuts-title">
-    <div class="shortcuts-head">
+  <dialog class="dialog" id="leave-dialog" aria-labelledby="leave-title">
+    <h2 id="leave-title">면접을 끝내고 나갈까요?</h2>
+    <p>지금까지의 답변과 화이트보드로 다시 돌아올 수 없습니다.</p>
+    <form method="dialog" class="dialog-actions">
+      <button class="btn-quiet" value="stay">계속 진행</button>
+      <button class="btn-primary btn-sm" value="leave">나가기</button>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="shortcuts-dialog" aria-labelledby="shortcuts-title">
+    <div class="dialog-head">
       <h2 id="shortcuts-title">화이트보드 단축키</h2>
-      <button type="button" class="btn-xs" id="close-shortcuts-btn">닫기</button>
+      <button type="button" class="btn-quiet" id="close-shortcuts-btn">닫기</button>
     </div>
     <dl class="shortcut-list">
-      <div><dt>이동</dt><dd><kbd>Space</kbd> + 드래그</dd></div>
+      <div><dt>화면 이동</dt><dd><kbd>Space</kbd> + 드래그</dd></div>
       <div><dt>확대/축소</dt><dd>마우스 휠</dd></div>
-      <div><dt>연결</dt><dd>노드 파란 점 드래그</dd></div>
+      <div><dt>연결</dt><dd>노드 가장자리 점 드래그</dd></div>
       <div><dt>이름 편집</dt><dd>더블클릭</dd></div>
-      <div><dt>실행취소/다시실행</dt><dd><kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd></dd></div>
+      <div><dt>선택 / 이동 / 펜 / 메모</dt><dd><kbd>V</kbd> <kbd>H</kbd> <kbd>P</kbd> <kbd>N</kbd></dd></div>
+      <div><dt>실행 취소 / 다시 실행</dt><dd><kbd>Ctrl+Z</kbd> <kbd>Ctrl+Y</kbd></dd></div>
       <div><dt>삭제</dt><dd><kbd>Del</kbd></dd></div>
-      <div><dt>단축키 보기</dt><dd><kbd>?</kbd></dd></div>
     </dl>
   </dialog>
 

@@ -197,6 +197,11 @@ textarea:focus, input:focus, select:focus { outline: 2px solid var(--accent-ink)
 .fact-list > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; padding: 5px 0; }
 .fact-list dt { color: var(--muted); }
 .fact-list dd { margin: 0; }
+.flow-title { margin: 16px 0 6px; font-size: 13.5px; font-weight: 600; color: var(--muted); }
+.flow-list { margin: 0; padding-left: 22px; }
+.flow-list li { padding: 3px 0 3px 4px; }
+.flow-list li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
+.brief-popover .flow-list { margin-bottom: 10px; }
 
 /* ==================== STEP 1: ENTRY ==================== */
 .home { flex: 1; overflow-y: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; padding: 32px 24px 96px; }
@@ -228,7 +233,16 @@ textarea:focus, input:focus, select:focus { outline: 2px solid var(--accent-ink)
 .scenario-tag { flex: none; font-size: 12.5px; font-weight: 400; color: var(--muted); }
 .picker-detail { overflow-y: auto; padding: 8px 4px; }
 .picker-detail h2 { margin: 0 0 20px; font-size: 24px; letter-spacing: -0.03em; }
-.picker-detail .btn-primary { margin-top: 28px; }
+.picker-detail .btn-primary { margin-top: 16px; }
+.mode-toggle {
+  display: flex; gap: 4px; width: fit-content; max-width: 100%; margin: 24px 0 0; padding: 4px;
+  border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-2);
+}
+.mode-toggle label { position: relative; cursor: pointer; }
+.mode-toggle input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.mode-toggle span { display: block; padding: 7px 14px; border-radius: var(--r-sm); font-size: 13.5px; color: var(--text-2); }
+.mode-toggle input:checked + span { background: var(--accent); color: #fff; font-weight: 600; }
+.mode-toggle input:focus-visible + span { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 
 /* ==================== STEP 2-B: RESUME PDF ==================== */
 .resume { flex: 1; overflow-y: auto; width: 688px; max-width: 100%; margin: 0 auto; padding: 32px 24px; display: flex; flex-direction: column; justify-content: safe center; text-align: center; }

@@ -235,8 +235,21 @@ class ResumeScenarioGenerator {
                 if (Signal.EXTERNAL in signals) "수정할 수 없는 외부 시스템의 경계" else "다른 팀이 소유한 시스템의 경계"
             }를 먼저 밝히고, 실제와 다른 부분은 화이트보드에서 고치세요.",
             outOfScope = "이력서에 없는 다른 프로젝트, 회원 인증, 어드민 UI",
+            userFlows = buildUserFlows(signals),
         )
     }
+
+    private fun buildUserFlows(signals: Set<Signal>): List<String> = buildList {
+        add("유저 또는 호출 시스템이 이 프로젝트의 핵심 기능을 요청")
+        if (Signal.SEARCH in signals) add("검색 조건에 맞는 결과를 색인에서 찾아 응답")
+        if (Signal.CACHE in signals) add("자주 조회하는 데이터는 캐시에서 응답하고, 없으면 원본 DB에서 조회")
+        add("변경 내용을 DB에 저장하고 처리 결과를 응답")
+        if (Signal.QUEUE in signals || Signal.BATCH in signals) add("응답 이후의 후속 작업은 이벤트 또는 배치로 처리")
+        add(
+            if (Signal.EXTERNAL in signals) "외부 시스템이 느리거나 실패하면 대체 응답을 주거나 상태를 확인한 뒤 재처리"
+            else "요청이 몰리거나 DB에 장애가 나면 실패를 알리고 안전하게 재시도"
+        )
+    }.mapIndexed { index, flow -> "${index + 1}. $flow" }
 
     /** 단일 DB(경고)는 항상, 외부 의존성이 있으면 미보호 동기 호출(블로커)까지 의도적으로 남긴다. */
     private fun buildWhiteboard(scenarioId: String, source: String, signals: Set<Signal>): WhiteboardGraph {

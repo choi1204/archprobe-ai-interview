@@ -43,6 +43,7 @@ data class InterviewSessionView(
     val latestFindings: List<WhiteboardAuditFinding>,
     val deferredDeepDiveTopics: List<String>,
     val turns: List<TurnRecord>,
+    val sessionMode: SessionMode = SessionMode.INTERVIEW,
 )
 
 @Service
@@ -60,6 +61,7 @@ class InterviewSessionService(
     private data class MutableSessionState(
         val sessionId: String,
         val scenarioId: String,
+        val mode: SessionMode,
         var currentStage: InterviewStage,
         var whiteboard: WhiteboardGraph,
         var latestFindings: List<WhiteboardAuditFinding>,
@@ -67,8 +69,8 @@ class InterviewSessionService(
         val turns: MutableList<TurnRecord> = mutableListOf(),
     )
 
-    fun startSession(scenarioId: String): InterviewSessionView =
-        openSession(catalogService.getScenario(scenarioId))
+    fun startSession(scenarioId: String, mode: SessionMode = SessionMode.INTERVIEW): InterviewSessionView =
+        openSession(catalogService.getScenario(scenarioId), mode)
 
     fun startResumeCustomSession(
         projectTitle: String,
@@ -85,12 +87,13 @@ class InterviewSessionService(
         return openSession(generated.blueprint)
     }
 
-    private fun openSession(bp: ScenarioBlueprint): InterviewSessionView {
+    private fun openSession(bp: ScenarioBlueprint, mode: SessionMode = SessionMode.INTERVIEW): InterviewSessionView {
         val sessionId = "sess-" + UUID.randomUUID().toString().substring(0, 8)
         val initialFindings = boardAnalyzer.analyze(bp.starterWhiteboard)
         val state = MutableSessionState(
             sessionId = sessionId,
             scenarioId = bp.scenarioId,
+            mode = mode,
             currentStage = InterviewStage.REQUIREMENTS,
             whiteboard = bp.starterWhiteboard,
             latestFindings = initialFindings,
@@ -122,13 +125,14 @@ class InterviewSessionService(
             state.latestFindings = findings
 
             // 로컬 vLLM/Basalt Spring AI Judge 게이트웨이 경유 (deterministic 모드에서는 오프라인 루브릭 사용)
-            val blueprint = catalogService.getScenario(state.scenarioId)
+            val blueprint = blueprintFor(state)
             val deterministicEval: (JudgeRequest) -> RubricEvaluation = { req ->
                 catalogService.evaluateTurnWithWhiteboard(
                     scenarioId = req.scenarioId,
                     stage = req.stage,
                     candidateAnswer = req.candidateAnswer,
                     whiteboard = board,
+                    bp = blueprint,
                 )
             }
             val gateway = RubricJudgeGateway(
@@ -157,6 +161,11 @@ class InterviewSessionService(
                 deferredTopics = state.deferredTopics,
             )
 
+            val evaluation = when (state.mode) {
+                SessionMode.INTERVIEW -> routed.evaluation
+                SessionMode.TEACHING_SCALE_UP -> TeachingScaleUpGuide.coach(routed.evaluation, transition)
+            }
+
             val turnRecord = TurnRecord(
                 turnIndex = state.turns.size + 1,
                 stageAtSubmission = transition.previousStage,
@@ -164,7 +173,7 @@ class InterviewSessionService(
                 advanced = transition.advanced,
                 holdReason = transition.holdReason,
                 candidateAnswer = candidateAnswer,
-                evaluation = routed.evaluation,
+                evaluation = evaluation,
                 whiteboardFindings = findings,
                 judgeRoute = routed.route,
                 traceId = tracerProvider.ifAvailable?.currentSpan()?.context()?.traceId(),
@@ -180,8 +189,16 @@ class InterviewSessionService(
     fun inspectWhiteboardOnly(whiteboard: WhiteboardGraph): List<WhiteboardAuditFinding> =
         boardAnalyzer.analyze(whiteboard)
 
-    private fun toView(state: MutableSessionState): InterviewSessionView {
+    private fun blueprintFor(state: MutableSessionState): ScenarioBlueprint {
         val bp = catalogService.getScenario(state.scenarioId)
+        return when (state.mode) {
+            SessionMode.INTERVIEW -> bp
+            SessionMode.TEACHING_SCALE_UP -> TeachingScaleUpGuide.adapt(bp)
+        }
+    }
+
+    private fun toView(state: MutableSessionState): InterviewSessionView {
+        val bp = blueprintFor(state)
         val prompt = if (state.currentStage == InterviewStage.COMPLETED) {
             "모든 단계가 완료되었습니다. 아키텍처 리포트와 화이트보드 피드백을 확인하고 현직자 판정 평가를 남겨 주세요."
         } else {
@@ -200,6 +217,7 @@ class InterviewSessionService(
             latestFindings = state.latestFindings,
             deferredDeepDiveTopics = state.deferredTopics,
             turns = state.turns.toList(),
+            sessionMode = state.mode,
         )
     }
 

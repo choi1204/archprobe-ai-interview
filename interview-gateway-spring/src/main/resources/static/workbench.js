@@ -34,6 +34,14 @@
     }
   };
 
+  // Teaching mode opens with an MVP question, so the peak-traffic hint would mislead there.
+  const TEACHING_MVP_HINT = {
+    tip: '서버 한 대와 DB 하나만 떠올려 보세요. 요청을 받아 무엇을 확인하고, 어떤 데이터를 저장하고, 무엇을 응답하나요?',
+    drafts: [
+      { label: 'MVP 동작 순서 초안', text: '단일 서버가 요청을 받으면 DB 테이블에서 현재 상태를 조회해 처리 가능 여부를 확인하고, 한 트랜잭션으로 변경 내용을 저장한 뒤 결과를 응답합니다.' }
+    ]
+  };
+
   const ABSTAIN_REASONS = {
     INSUFFICIENT_SIGNAL: '답변에 판단할 근거가 부족해 이번 답변은 평가하지 않았습니다.'
   };
@@ -189,6 +197,11 @@
     const chars = Array.from(text);
     while (chars.length > 0 && measureCtx.measureText(chars.join('') + '…').width > maxWidth) chars.pop();
     return chars.join('') + '…';
+  }
+
+  // The API numbers each step ("1. ..."); the <ol> supplies its own markers.
+  function renderFlows(listId, flows) {
+    byId(listId).replaceChildren(...(flows || []).map(flow => el('li', '', flow.replace(/^\d+\.\s*/, ''))));
   }
 
   function setBusy(btn, busyText, idleText) {
@@ -390,6 +403,7 @@
     byId('preview-peak').textContent = db.peakMetric || '-';
     byId('preview-latency').textContent = db.latencyTarget || '-';
     byId('preview-boundary').textContent = db.serviceBoundary || '-';
+    renderFlows('preview-flows', db.userFlows);
     byId('scenario-detail').hidden = false;
     scenarioError.textContent = '';
     markSelectedScenario();
@@ -514,6 +528,7 @@
     byId('room-scenario-title').title = session.scenarioTitle;
     const db = session.domainBoundary || {};
     byId('brief-text').textContent = session.problemBrief;
+    renderFlows('brief-flows', db.userFlows);
     byId('brief-peak').textContent = db.peakMetric || '-';
     byId('brief-latency').textContent = db.latencyTarget || '-';
     byId('brief-invariant').textContent = db.coreInvariant || '-';
@@ -578,7 +593,8 @@
   function setHintOpen(open) {
     hintPanel.hidden = !open;
     hintBtn.setAttribute('aria-expanded', String(open));
-    const hint = open && session && STAGE_HINTS[session.currentStage];
+    const isMvpStep = session && session.sessionMode === 'TEACHING_SCALE_UP' && session.currentStage === 'REQUIREMENTS';
+    const hint = open && session && (isMvpStep ? TEACHING_MVP_HINT : STAGE_HINTS[session.currentStage]);
     if (!hint) { hintPanel.hidden = true; return; }
     hintPanel.replaceChildren(el('p', '', hint.tip), ...hint.drafts.map(draft => {
       const btn = el('button', 'btn-link', `${draft.label} 넣기`);
@@ -1420,8 +1436,10 @@
   byId('back-to-room-btn').addEventListener('click', () => switchScreen('room'));
 
   byId('scenario-search').addEventListener('input', renderScenarioList);
-  startInterviewBtn.addEventListener('click', () =>
-    startSession('/api/v1/sessions', { scenarioId: selectedScenarioId }, startInterviewBtn, scenarioError));
+  startInterviewBtn.addEventListener('click', () => {
+    const sessionMode = document.querySelector('input[name="session-mode"]:checked').value;
+    startSession('/api/v1/sessions', { scenarioId: selectedScenarioId, mode: sessionMode }, startInterviewBtn, scenarioError);
+  });
 
   resumeFile.addEventListener('change', () => uploadResume(resumeFile.files[0]));
   byId('resume-sample-btn').addEventListener('click', () => showProjects(SAMPLE_PROJECTS, '샘플 프로젝트를 골라 보세요'));

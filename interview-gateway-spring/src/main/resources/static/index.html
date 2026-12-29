@@ -75,6 +75,13 @@
           <div><dt>목표 지연</dt><dd id="preview-latency"></dd></div>
           <div><dt>서비스 경계</dt><dd id="preview-boundary"></dd></div>
         </dl>
+        <h3 class="flow-title">유저 플로우</h3>
+        <ol class="flow-list" id="preview-flows"></ol>
+        <fieldset class="mode-toggle">
+          <legend class="visually-hidden">진행 방식</legend>
+          <label><input type="radio" name="session-mode" value="INTERVIEW" checked /><span>실전 면접</span></label>
+          <label><input type="radio" name="session-mode" value="TEACHING_SCALE_UP" /><span>티칭 모드 · MVP부터 확장</span></label>
+        </fieldset>
         <button type="button" class="btn-primary" id="start-interview-btn">면접 시작 →</button>
         <p class="error-text" id="scenario-error" role="alert"></p>
       </div>
@@ -122,6 +129,8 @@
         <button type="button" class="btn-quiet" data-popover="brief-popover" aria-expanded="false">문제 보기</button>
         <div class="popover brief-popover" id="brief-popover" hidden>
           <p id="brief-text"></p>
+          <h3 class="flow-title">유저 플로우</h3>
+          <ol class="flow-list" id="brief-flows"></ol>
           <dl class="fact-list">
             <div><dt>피크 트래픽</dt><dd id="brief-peak"></dd></div>
             <div><dt>목표 지연</dt><dd id="brief-latency"></dd></div>

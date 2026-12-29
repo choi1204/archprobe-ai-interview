@@ -1,5 +1,6 @@
 package com.archprobe.gateway.web
 
+import com.archprobe.gateway.domain.SessionMode
 import com.archprobe.gateway.domain.WhiteboardGraph
 import com.archprobe.gateway.engine.WhiteboardAuditFinding
 import com.archprobe.gateway.feedback.*
@@ -25,6 +26,7 @@ data class ScenarioSummaryDto(
 
 data class StartSessionRequest(
     val scenarioId: String,
+    val mode: SessionMode = SessionMode.INTERVIEW,
 )
 
 data class StartResumeSessionRequest(
@@ -76,7 +78,7 @@ class InterviewWorkbenchController(
     @ResponseStatus(HttpStatus.CREATED)
     fun startSession(@RequestBody request: StartSessionRequest): InterviewSessionView =
         try {
-            sessionService.startSession(request.scenarioId)
+            sessionService.startSession(request.scenarioId, request.mode)
         } catch (ex: IllegalArgumentException) {
             throw ResponseStatusException(HttpStatus.BAD_REQUEST, ex.message)
         }

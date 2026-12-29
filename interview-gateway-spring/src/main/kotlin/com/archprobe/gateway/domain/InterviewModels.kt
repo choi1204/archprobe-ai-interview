@@ -16,6 +16,11 @@ enum class InterviewStage {
     }
 }
 
+enum class SessionMode {
+    INTERVIEW, // 실전 압박 면접
+    TEACHING_SCALE_UP, // MVP에서 시작해 단계마다 규모·장애 제약을 추가하는 코칭
+}
+
 enum class OralDepth(val rank: Int) {
     I1(1),
     I2(2),

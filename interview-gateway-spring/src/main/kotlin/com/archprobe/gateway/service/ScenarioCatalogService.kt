@@ -660,8 +660,8 @@ class ScenarioCatalogService {
         stage: InterviewStage,
         candidateAnswer: String,
         whiteboard: WhiteboardGraph?,
+        bp: ScenarioBlueprint = getScenario(scenarioId),
     ): RubricEvaluation {
-        val bp = getScenario(scenarioId)
 
         // 판정할 신호가 부족하면 깊이를 추측하지 않고 판정을 보류한다 (oralDepth/evidenceGrade는 최저값 자리표시자)
         if (candidateAnswer.trim().length < MIN_JUDGEABLE_ANSWER_LENGTH) {

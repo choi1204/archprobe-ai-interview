@@ -48,6 +48,7 @@ data class InterviewSessionView(
 @Service
 class InterviewSessionService(
     private val catalogService: ScenarioCatalogService,
+    private val resumeScenarioGenerator: ResumeScenarioGenerator,
     private val judgeProperties: ArchProbeJudgeProperties,
     private val springAiJudgeClient: SpringAiRubricJudgeClient,
     private val tracerProvider: ObjectProvider<Tracer>,
@@ -66,8 +67,25 @@ class InterviewSessionService(
         val turns: MutableList<TurnRecord> = mutableListOf(),
     )
 
-    fun startSession(scenarioId: String): InterviewSessionView {
-        val bp = catalogService.getScenario(scenarioId)
+    fun startSession(scenarioId: String): InterviewSessionView =
+        openSession(catalogService.getScenario(scenarioId))
+
+    fun startResumeCustomSession(
+        projectTitle: String,
+        resumeText: String,
+        targetLevel: String,
+    ): InterviewSessionView {
+        require(projectTitle.isNotBlank()) { "프로젝트 제목을 입력해 주세요." }
+        require(resumeText.trim().length >= MIN_RESUME_TEXT_LENGTH) {
+            "프로젝트 경험을 ${MIN_RESUME_TEXT_LENGTH}자 이상 입력해 주세요."
+        }
+        val generated = resumeScenarioGenerator.generate(projectTitle, resumeText, targetLevel)
+        DomainBoundaryCatalog.registerDynamic(generated.blueprint.scenarioId, generated.domainBoundary)
+        catalogService.registerDynamicScenario(generated.blueprint)
+        return openSession(generated.blueprint)
+    }
+
+    private fun openSession(bp: ScenarioBlueprint): InterviewSessionView {
         val sessionId = "sess-" + UUID.randomUUID().toString().substring(0, 8)
         val initialFindings = boardAnalyzer.analyze(bp.starterWhiteboard)
         val state = MutableSessionState(
@@ -183,5 +201,9 @@ class InterviewSessionService(
             deferredDeepDiveTopics = state.deferredTopics,
             turns = state.turns.toList(),
         )
+    }
+
+    private companion object {
+        const val MIN_RESUME_TEXT_LENGTH = 30
     }
 }

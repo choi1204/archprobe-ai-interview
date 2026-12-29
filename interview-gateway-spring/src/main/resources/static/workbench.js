@@ -25,6 +25,15 @@
   const VIEW_H = 620;
   const THEME_KEY = 'archprobe.theme';
   const GRID_SNAP = 24;
+  const MIN_RESUME_LENGTH = 30;
+  const RESUME_SAMPLE = {
+    title: 'Redis 기반 멀티 Pod 트래픽 Replay 엔진',
+    text: `대형 행사 전 병목을 찾기 위해 운영 로그 3,400만 건을 재생하는 부하 검증 플랫폼을 설계하고 개발했습니다.
+- Redis 작업 큐로 로그 샤드를 여러 Pod에 분배해 운영 트래픽 1만 RPS를 최대 5만 RPS까지 증폭했습니다.
+- 외부 API 응답이 느려지면 워커가 함께 멈추는 문제를 호스트별 타임아웃과 동시 요청 상한으로 격리했습니다.
+- 실행 결과는 MySQL에 저장하고, 1분 단위 배치로 집계해 DB 쓰기 부하를 70% 줄였습니다.
+- 사전 검증에서 발견한 조회 병목을 캐시로 개선해 p99 응답 시간을 850ms에서 180ms로 낮췄습니다.`
+  };
   const svgNs = 'http://www.w3.org/2000/svg';
   const langfuseMeta = document.querySelector('meta[name="langfuse-base-url"]');
   const LANGFUSE_BASE_URL = (langfuseMeta && langfuseMeta.content) || 'http://localhost:3000';
@@ -94,7 +103,12 @@
   const penColorsBar = document.getElementById('pen-colors');
   const hintChipsEl = document.getElementById('hint-chips');
   const reportContent = document.getElementById('report-content');
-  const resumeModal = document.getElementById('resume-modal');
+  const resumeTitle = document.getElementById('resume-title');
+  const resumeLevel = document.getElementById('resume-level');
+  const resumeText = document.getElementById('resume-text');
+  const resumeCount = document.getElementById('resume-count');
+  const resumeError = document.getElementById('resume-error');
+  const startResumeBtn = document.getElementById('start-resume-btn');
   const shortcutsDialog = document.getElementById('shortcuts-dialog');
   const themeToggle = document.getElementById('theme-toggle');
   const dotGrid = document.getElementById('dot-grid');
@@ -288,6 +302,71 @@
       empty.className = 'empty-note';
       empty.textContent = '조건에 맞는 시나리오가 없습니다. 검색어를 줄이거나 전체 필터를 선택해 보세요.';
       grid.appendChild(empty);
+    }
+  }
+
+  function setLobbyMode(lobbyMode) {
+    const isResume = lobbyMode === 'resume';
+    [['mode-fixed-btn', !isResume], ['mode-resume-btn', isResume]].forEach(([id, active]) => {
+      const card = document.getElementById(id);
+      card.classList.toggle('selected', active);
+      card.setAttribute('aria-pressed', String(active));
+    });
+    document.getElementById('fixed-setup').hidden = isResume;
+    document.getElementById('resume-setup').hidden = !isResume;
+  }
+
+  function renderResumeCount() {
+    const length = resumeText.value.trim().length;
+    resumeCount.textContent = `${length.toLocaleString()}자 / 최소 ${MIN_RESUME_LENGTH}자`;
+    resumeCount.classList.toggle('ok', length >= MIN_RESUME_LENGTH);
+  }
+
+  function fillResumeSample() {
+    resumeTitle.value = RESUME_SAMPLE.title;
+    resumeText.value = RESUME_SAMPLE.text;
+    resumeError.textContent = '';
+    renderResumeCount();
+  }
+
+  async function startResumeSession() {
+    if (startResumeBtn.disabled) return;
+    resumeError.textContent = '';
+    if (!resumeTitle.value.trim()) {
+      resumeError.textContent = '프로젝트 제목을 입력해 주세요.';
+      resumeTitle.focus();
+      return;
+    }
+    if (resumeText.value.trim().length < MIN_RESUME_LENGTH) {
+      resumeError.textContent = `프로젝트 경험을 ${MIN_RESUME_LENGTH}자 이상 입력해 주세요.`;
+      resumeText.focus();
+      return;
+    }
+    const idleLabel = startResumeBtn.textContent;
+    startResumeBtn.disabled = true;
+    startResumeBtn.innerHTML = '<span class="spinner"></span>맞춤 면접 준비 중...';
+    try {
+      const res = await fetch('/api/v1/sessions/resume-custom', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          projectTitle: resumeTitle.value.trim(),
+          resumeText: resumeText.value.trim(),
+          targetLevel: resumeLevel.value
+        })
+      });
+      if (!res.ok) {
+        resumeError.textContent = res.status === 400
+          ? '입력 내용을 확인한 뒤 다시 시도해 주세요.'
+          : '면접을 시작하지 못했습니다. 잠시 후 다시 시도해 주세요.';
+        return;
+      }
+      openSession(await res.json(), true);
+    } catch (_) {
+      resumeError.textContent = '서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.';
+    } finally {
+      startResumeBtn.disabled = false;
+      startResumeBtn.textContent = idleLabel;
     }
   }
 
@@ -1208,8 +1287,11 @@
       body: JSON.stringify({ scenarioId })
     });
     if (!res.ok) return;
-    session = await res.json();
-    selectedScenarioId = session.scenarioId;
+    openSession(await res.json(), goToRoom);
+  }
+
+  function openSession(newSession, goToRoom) {
+    session = newSession;
     board = JSON.parse(JSON.stringify(session.whiteboard));
     stickies = [];
     freehandPaths = [];
@@ -1297,9 +1379,12 @@
     lobbyQuery = e.target.value;
     renderLobbyGrid();
   });
-  document.getElementById('mode-resume-btn').addEventListener('click', () => resumeModal.classList.add('open'));
-  document.getElementById('close-resume-modal').addEventListener('click', () => resumeModal.classList.remove('open'));
-  resumeModal.addEventListener('click', (e) => { if (e.target === resumeModal) resumeModal.classList.remove('open'); });
+  document.getElementById('mode-fixed-btn').addEventListener('click', () => setLobbyMode('fixed'));
+  document.getElementById('mode-resume-btn').addEventListener('click', () => setLobbyMode('resume'));
+  document.getElementById('resume-sample-btn').addEventListener('click', fillResumeSample);
+  resumeText.addEventListener('input', renderResumeCount);
+  document.getElementById('resume-form').addEventListener('submit', (e) => { e.preventDefault(); startResumeSession(); });
+  renderResumeCount(); // the browser may restore typed text on reload
 
   document.getElementById('toggle-brief-drawer').addEventListener('click', () => roomBriefDrawer.classList.toggle('open'));
   document.getElementById('audit-board-btn').addEventListener('click', auditBoardLive);

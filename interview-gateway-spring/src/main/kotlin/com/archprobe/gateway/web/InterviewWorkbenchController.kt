@@ -24,6 +24,12 @@ data class StartSessionRequest(
     val scenarioId: String,
 )
 
+data class StartResumeSessionRequest(
+    val projectTitle: String,
+    val resumeText: String,
+    val targetLevel: String = "Senior Backend (4~6년 차)",
+)
+
 data class SubmitTurnRequest(
     val candidateAnswer: String,
     val whiteboard: WhiteboardGraph? = null,
@@ -67,6 +73,19 @@ class InterviewWorkbenchController(
     fun startSession(@RequestBody request: StartSessionRequest): InterviewSessionView =
         try {
             sessionService.startSession(request.scenarioId)
+        } catch (ex: IllegalArgumentException) {
+            throw ResponseStatusException(HttpStatus.BAD_REQUEST, ex.message)
+        }
+
+    @PostMapping("/sessions/resume-custom")
+    @ResponseStatus(HttpStatus.CREATED)
+    fun startResumeCustomSession(@RequestBody request: StartResumeSessionRequest): InterviewSessionView =
+        try {
+            sessionService.startResumeCustomSession(
+                projectTitle = request.projectTitle,
+                resumeText = request.resumeText,
+                targetLevel = request.targetLevel,
+            )
         } catch (ex: IllegalArgumentException) {
             throw ResponseStatusException(HttpStatus.BAD_REQUEST, ex.message)
         }

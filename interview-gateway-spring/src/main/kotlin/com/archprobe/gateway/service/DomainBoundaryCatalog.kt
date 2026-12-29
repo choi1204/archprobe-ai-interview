@@ -1,5 +1,7 @@
 package com.archprobe.gateway.service
 
+import java.util.concurrent.ConcurrentHashMap
+
 data class DomainBoundarySpec(
     val domainTag: String,
     val peakMetric: String,
@@ -10,6 +12,8 @@ data class DomainBoundarySpec(
 )
 
 object DomainBoundaryCatalog {
+
+    private val dynamicSpecs = ConcurrentHashMap<String, DomainBoundarySpec>()
 
     private val specs: Map<String, DomainBoundarySpec> = mapOf(
         "kr-coupon-burst-isolation" to DomainBoundarySpec(
@@ -118,8 +122,13 @@ object DomainBoundaryCatalog {
         ),
     )
 
+    fun registerDynamic(scenarioId: String, spec: DomainBoundarySpec) {
+        require(scenarioId !in specs) { "고정 시나리오 ID는 덮어쓸 수 없습니다: $scenarioId" }
+        dynamicSpecs[scenarioId] = spec
+    }
+
     fun forScenario(scenarioId: String): DomainBoundarySpec =
-        specs[scenarioId] ?: DomainBoundarySpec(
+        specs[scenarioId] ?: dynamicSpecs[scenarioId] ?: DomainBoundarySpec(
             domainTag = "백엔드 시스템 디자인",
             peakMetric = "대규모 피크 트래픽 대응",
             latencyTarget = "p99 저지연 SLA 준수",

@@ -74,23 +74,23 @@
         </ol>
 
         <div class="mode-grid">
-          <button type="button" class="mode-card selected" id="mode-fixed-btn">
+          <button type="button" class="mode-card selected" id="mode-fixed-btn" aria-pressed="true">
             <div class="mode-card-head">
               <h3>① 고정 실전 문제 (<span id="lobby-scenario-count">13</span>개 빅테크 사례)</h3>
               <span class="pill accent">지금 바로 가능</span>
             </div>
             <p>국내 빅테크 실전 장애·트래픽 사례를 4단계 스포일러 차단 루브릭과 인터랙티브 화이트보드로 훈련합니다.</p>
           </button>
-          <button type="button" class="mode-card disabled-look" id="mode-resume-btn">
+          <button type="button" class="mode-card" id="mode-resume-btn" aria-pressed="false">
             <div class="mode-card-head">
               <h3>② 내 이력서 기반 맞춤 압박 면접</h3>
-              <span class="pill purple">Issue #4 · 2차 확장</span>
+              <span class="pill accent">지금 바로 가능</span>
             </div>
-            <p>이력서(MD/PDF)를 올려 본인 프로젝트에서 동적 루브릭을 생성하고 수치·근거 모순을 집중 검증합니다.</p>
+            <p>프로젝트 경험을 붙여 넣으면 기술 스택과 수치를 읽어 맞춤 질문과 화이트보드 초안을 만듭니다.</p>
           </button>
         </div>
 
-        <div class="lobby-workspace">
+        <div class="lobby-workspace" id="fixed-setup">
           <div class="lobby-section">
             <div class="lobby-section-head">
               <h2 class="section-title">시나리오 선택</h2>
@@ -140,6 +140,48 @@
               </div>
             </div>
           </div>
+        </div>
+
+        <!-- Mode 2: Resume Custom Setup -->
+        <div class="lobby-workspace resume-setup" id="resume-setup" hidden>
+          <form class="setup-preview" id="resume-form" novalidate>
+            <div class="resume-head">
+              <h2>내 프로젝트 입력</h2>
+              <button type="button" class="btn-ghost" id="resume-sample-btn">샘플 프로젝트 채우기</button>
+            </div>
+            <div class="field">
+              <label for="resume-title">프로젝트 제목</label>
+              <input type="text" id="resume-title" maxlength="80" autocomplete="off" placeholder="예: Redis 기반 멀티 Pod 트래픽 Replay 엔진" />
+            </div>
+            <div class="field">
+              <label for="resume-level">목표 레벨</label>
+              <select id="resume-level">
+                <option selected>Senior Backend (4~6년 차)</option>
+                <option>Staff+ Backend (6년 차+)</option>
+                <option>Mid-Level Backend (2~4년 차)</option>
+              </select>
+            </div>
+            <div class="field">
+              <div class="field-head">
+                <label for="resume-text">이력서 / 프로젝트 경험</label>
+                <span id="resume-count" class="field-count mono">0자 / 최소 30자</span>
+              </div>
+              <textarea id="resume-text" rows="10" aria-describedby="resume-count resume-privacy" placeholder="담당한 역할, 사용한 기술, 트래픽 규모, 개선 수치, 겪었던 장애를 적어 주세요."></textarea>
+              <span id="resume-privacy" class="field-note">입력한 경험 원문은 저장하지 않고, 기술 스택과 수치만 질문에 사용합니다.</span>
+            </div>
+            <p id="resume-error" class="field-error" role="alert"></p>
+            <button type="submit" class="btn-primary block" id="start-resume-btn">내 이력서로 압박 면접 시작하기 →</button>
+          </form>
+
+          <aside class="resume-guide" aria-labelledby="resume-guide-title">
+            <h2 class="section-title" id="resume-guide-title">이렇게 질문합니다</h2>
+            <dl>
+              <div><dt>요구사항</dt><dd>이력서에 적은 수치를 어떤 조건에서 측정했는지 묻습니다.</dd></div>
+              <div><dt>API 계약</dt><dd>재시도와 중복 요청에서도 결과가 같은지 확인합니다.</dd></div>
+              <div><dt>HLD 화이트보드</dt><dd>언급한 기술로 그린 초안에서 취약한 경로를 찾아 고칩니다.</dd></div>
+              <div><dt>Deep Dive</dt><dd>일부만 성공한 장애 상황의 감지와 복구 절차를 파고듭니다.</dd></div>
+            </dl>
+          </aside>
         </div>
       </div>
     </div>
@@ -279,17 +321,6 @@
       <div class="report-inner" id="report-content"></div>
     </div>
   </section>
-
-  <!-- Resume Mode Coming Soon Modal (Issue #4) -->
-  <div class="modal-backdrop" id="resume-modal">
-    <div class="modal">
-      <h2>② 이력서 기반 맞춤 압박 면접</h2>
-      <span class="pill purple">GitHub Issue #4 · 2차 확장 예정</span>
-      <p>이력서(MD/PDF)를 업로드하면 본인 경력의 실제 프로젝트에서 아키텍처 루브릭을 동적으로 생성하고, 이력서 수치와 구두 설명의 모순을 파고드는 AI 전용 모드입니다.</p>
-      <p class="fine">현재는 ① 고정 문제 모드의 UX와 실모델 Judge 검증을 먼저 완성한 뒤 바로 이어서 확장합니다.</p>
-      <button type="button" class="btn-primary block" id="close-resume-modal">확인 (고정 문제로 돌아가기)</button>
-    </div>
-  </div>
 
   <!-- Whiteboard Keyboard Shortcuts -->
   <dialog class="shortcuts-dialog" id="shortcuts-dialog" aria-labelledby="shortcuts-title">

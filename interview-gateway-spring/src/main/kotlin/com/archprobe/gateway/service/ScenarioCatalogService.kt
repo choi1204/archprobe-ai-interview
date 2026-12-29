@@ -3,6 +3,7 @@ package com.archprobe.gateway.service
 import com.archprobe.gateway.domain.*
 import com.archprobe.gateway.engine.WhiteboardGraphAnalyzer
 import org.springframework.stereotype.Service
+import java.util.concurrent.ConcurrentHashMap
 
 data class ScenarioBlueprint(
     val scenarioId: String,
@@ -19,6 +20,8 @@ data class ScenarioBlueprint(
 class ScenarioCatalogService {
 
     private val analyzer = WhiteboardGraphAnalyzer()
+
+    private val dynamicBlueprints = ConcurrentHashMap<String, ScenarioBlueprint>()
 
     private val blueprints: Map<String, ScenarioBlueprint> = listOf(
         ScenarioBlueprint(
@@ -643,8 +646,14 @@ class ScenarioCatalogService {
 
     fun listScenarios(): List<ScenarioBlueprint> = blueprints.values.toList()
 
+    /** 이력서 기반 시나리오를 등록한다. 공개 목록(listScenarios)에는 노출하지 않는다. */
+    fun registerDynamicScenario(bp: ScenarioBlueprint) {
+        require(bp.scenarioId !in blueprints) { "고정 시나리오 ID는 덮어쓸 수 없습니다: ${bp.scenarioId}" }
+        dynamicBlueprints[bp.scenarioId] = bp
+    }
+
     fun getScenario(scenarioId: String): ScenarioBlueprint =
-        blueprints[scenarioId] ?: throw IllegalArgumentException("존재하지 않는 시나리오 ID입니다: $scenarioId")
+        blueprints[scenarioId] ?: dynamicBlueprints[scenarioId] ?: throw IllegalArgumentException("존재하지 않는 시나리오 ID입니다: $scenarioId")
 
     fun evaluateTurnWithWhiteboard(
         scenarioId: String,

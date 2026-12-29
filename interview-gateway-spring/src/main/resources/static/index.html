@@ -3,263 +3,32 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="langfuse-base-url" content="http://localhost:3000" />
   <title>ArchProbe AI — 시스템 디자인 화이트보드 & 압박 면접 워크벤치</title>
-  <style>
-    :root {
-      --bg: #0b0f17;
-      --panel: #131a26;
-      --panel-2: #1a2333;
-      --border: #28354c;
-      --text: #e6edf7;
-      --muted: #93a4bf;
-      --accent: #3b82f6;
-      --accent-hover: #2563eb;
-      --ok: #10b981;
-      --warn: #f59e0b;
-      --danger: #ef4444;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      height: 100vh;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-    }
-    header {
-      background: var(--panel);
-      border-bottom: 1px solid var(--border);
-      padding: 10px 16px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-weight: 700;
-      font-size: 15px;
-    }
-    .badge {
-      font-size: 11px;
-      padding: 3px 8px;
-      border-radius: 999px;
-      font-weight: 600;
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      color: var(--muted);
-    }
-    .badge.ok { color: #34d399; border-color: rgba(16,185,129,0.45); background: rgba(16,185,129,0.12); }
-    .badge.warn { color: #fbbf24; border-color: rgba(245,158,11,0.45); background: rgba(245,158,11,0.12); }
-    .badge.danger { color: #f87171; border-color: rgba(239,68,68,0.5); background: rgba(239,68,68,0.14); }
-    select, input[type="text"], textarea, button {
-      font-family: inherit;
-      font-size: 13px;
-      color: var(--text);
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 6px 10px;
-    }
-    button {
-      cursor: pointer;
-      transition: background 0.15s, border-color 0.15s;
-    }
-    button:hover { border-color: #4b6085; background: #222e44; }
-    button.primary { background: var(--accent); border-color: var(--accent); font-weight: 600; color: #fff; }
-    button.primary:hover { background: var(--accent-hover); }
-    button.active-tool { border-color: var(--accent); background: rgba(59,130,246,0.22); color: #93c5fd; }
-    button.danger-btn { border-color: rgba(239,68,68,0.5); color: #fca5a5; }
-    .stage-bar {
-      display: flex;
-      gap: 6px;
-      align-items: center;
-    }
-    .stage-pill {
-      font-size: 12px;
-      padding: 4px 10px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      color: var(--muted);
-      background: var(--bg);
-    }
-    .stage-pill.current {
-      border-color: var(--accent);
-      background: rgba(59,130,246,0.2);
-      color: #fff;
-      font-weight: 600;
-    }
-    .stage-pill.done {
-      border-color: rgba(16,185,129,0.5);
-      color: #34d399;
-    }
-    main {
-      flex: 1;
-      display: grid;
-      grid-template-columns: 1.55fr 1fr;
-      min-height: 0;
-    }
-    .board-pane {
-      display: flex;
-      flex-direction: column;
-      border-right: 1px solid var(--border);
-      min-height: 0;
-      background: #090d14;
-    }
-    .toolbar {
-      padding: 8px 12px;
-      background: var(--panel);
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      align-items: center;
-    }
-    .toolbar-group {
-      display: flex;
-      gap: 4px;
-      align-items: center;
-      padding-right: 8px;
-      border-right: 1px solid var(--border);
-    }
-    .inspector-bar {
-      padding: 7px 12px;
-      background: #101723;
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      align-items: center;
-      font-size: 12px;
-      min-height: 40px;
-    }
-    .canvas-wrap {
-      flex: 1;
-      position: relative;
-      overflow: hidden;
-    }
-    #arch-svg {
-      width: 100%;
-      height: 100%;
-      display: block;
-      user-select: none;
-      touch-action: none;
-    }
-    .findings-strip {
-      padding: 8px 12px;
-      background: var(--panel);
-      border-top: 1px solid var(--border);
-      max-height: 118px;
-      overflow-y: auto;
-      font-size: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-    .finding-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 4px 8px;
-      border-radius: 5px;
-      cursor: pointer;
-    }
-    .finding-row.BLOCKER { background: rgba(239,68,68,0.14); border: 1px solid rgba(239,68,68,0.4); color: #fecaca; }
-    .finding-row.WARNING { background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.35); color: #fde68a; }
-
-    .interview-pane {
-      display: flex;
-      flex-direction: column;
-      min-height: 0;
-      background: var(--panel);
-    }
-    .brief-box {
-      padding: 12px 14px;
-      background: #101724;
-      border-bottom: 1px solid var(--border);
-      font-size: 13px;
-      line-height: 1.5;
-    }
-    .brief-title { font-weight: 700; margin-bottom: 4px; color: #93c5fd; }
-    .chat-scroll {
-      flex: 1;
-      overflow-y: auto;
-      padding: 12px 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-    .msg-card {
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 10px 12px;
-      font-size: 13px;
-      line-height: 1.55;
-    }
-    .msg-card.interviewer { border-left: 3px solid var(--accent); }
-    .msg-card.candidate { background: #172133; border-left: 3px solid #64748b; }
-    .eval-meta {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin-bottom: 8px;
-    }
-    .rate-row {
-      margin-top: 8px;
-      padding-top: 8px;
-      border-top: 1px dashed var(--border);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      font-size: 12px;
-      color: var(--muted);
-    }
-    .rate-btn.selected { border-color: var(--ok); color: #34d399; background: rgba(16,185,129,0.16); }
-    .composer {
-      padding: 10px 14px;
-      border-top: 1px solid var(--border);
-      background: #0f1622;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    textarea {
-      width: 100%;
-      min-height: 82px;
-      resize: vertical;
-      line-height: 1.45;
-    }
-    .alpha-calibration-bar {
-      padding: 8px 14px;
-      border-top: 1px solid var(--border);
-      background: #0b1019;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      font-size: 12px;
-      flex-wrap: wrap;
-    }
-  </style>
+  <link rel="stylesheet" href="/workbench.css" />
 </head>
 <body>
   <header>
     <div class="brand">
       <span>ArchProbe AI</span>
-      <span class="badge">System Design Whiteboard & Rubric Judge</span>
-      <select id="scenario-select" aria-label="시나리오 선택"></select>
-      <button type="button" id="new-session-btn" class="primary">새 면접 시작</button>
+      <div class="scenario-picker-wrap">
+        <button type="button" id="scenario-trigger" class="scenario-trigger" aria-expanded="false" aria-haspopup="listbox">
+          <span class="scenario-trigger-label" id="scenario-trigger-label">시나리오 선택</span>
+          <span class="badge mono" id="scenario-count-badge">0</span>
+          <span>▾</span>
+        </button>
+        <div class="scenario-popover" id="scenario-popover" role="dialog" aria-label="시나리오 검색 및 선택">
+          <input type="search" id="scenario-search" class="scenario-search" placeholder="시나리오 제목·도메인·키워드 검색..." />
+          <div class="scenario-filters" id="scenario-filters"></div>
+          <div class="scenario-list" id="scenario-list" role="listbox"></div>
+        </div>
+      </div>
+      <button type="button" id="new-session-btn" class="primary">+ 새 면접</button>
     </div>
-    <div class="stage-bar" id="stage-bar"></div>
-    <div id="alpha-summary-badge" class="badge ok">현직자 홀드아웃 0세션 · 질문 현실성 -</div>
+    <div class="header-right">
+      <span id="header-route-badge" class="badge mono">Judge: 대기</span>
+      <span id="alpha-summary-badge" class="badge ok">홀드아웃 0세션 · 현실성 -</span>
+    </div>
   </header>
 
   <main>
@@ -269,12 +38,12 @@
         <div class="toolbar-group" role="group" aria-label="도구 모드">
           <button type="button" data-mode="select" class="mode-btn active-tool">선택/이동</button>
           <button type="button" data-mode="connect" class="mode-btn">화살표 연결</button>
-          <button type="button" data-mode="pen" class="mode-btn">자유 펜 메모</button>
+          <button type="button" data-mode="pen" class="mode-btn">자유 펜</button>
         </div>
         <div class="toolbar-group" role="group" aria-label="컴포넌트 팔레트">
           <button type="button" class="add-node-btn" data-kind="CLIENT">+ Client</button>
-          <button type="button" class="add-node-btn" data-kind="GATEWAY">+ Gateway</button>
-          <button type="button" class="add-node-btn" data-kind="SERVICE">+ Service</button>
+          <button type="button" class="add-node-btn" data-kind="GATEWAY">+ GW</button>
+          <button type="button" class="add-node-btn" data-kind="SERVICE">+ Svc</button>
           <button type="button" class="add-node-btn" data-kind="CACHE">+ Redis</button>
           <button type="button" class="add-node-btn" data-kind="QUEUE">+ Kafka</button>
           <button type="button" class="add-node-btn" data-kind="DATABASE">+ DB</button>
@@ -282,12 +51,12 @@
         </div>
         <div style="display:flex; gap:6px; align-items:center;">
           <button type="button" id="clear-pen-btn">펜 지우기</button>
-          <button type="button" id="audit-board-btn">보드 정적 점검</button>
+          <button type="button" id="audit-board-btn">정적 점검</button>
         </div>
       </div>
 
       <div class="inspector-bar" id="inspector-bar">
-        <span style="color:var(--muted);">노드나 화살표를 클릭하면 이름, 다중화(HA), 호출 방식(SYNC/ASYNC), 서킷브레이커 적용 여부를 편집할 수 있습니다.</span>
+        <span style="color:var(--text-muted);">노드나 화살표를 클릭하면 이름, 다중화(HA), 호출 방식(SYNC/ASYNC), 서킷브레이커 적용 여부를 편집할 수 있습니다.</span>
       </div>
 
       <div class="canvas-wrap">
@@ -296,11 +65,17 @@
             <pattern id="dot-grid" width="24" height="24" patternUnits="userSpaceOnUse">
               <circle cx="2" cy="2" r="1" fill="#233047" />
             </pattern>
+            <filter id="blocker-glow" x="-20%" y="-20%" width="140%" height="140%">
+              <feDropShadow dx="0" dy="0" stdDeviation="3.5" flood-color="#ef4444" flood-opacity="0.6" />
+            </filter>
             <marker id="arrow-normal" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
               <path d="M0,0 L0,6 L9,3 z" fill="#60a5fa" />
             </marker>
             <marker id="arrow-async" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
               <path d="M0,0 L0,6 L9,3 z" fill="#34d399" />
+            </marker>
+            <marker id="arrow-rep" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L9,3 z" fill="#a855f7" />
             </marker>
             <marker id="arrow-danger" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
               <path d="M0,0 L0,6 L9,3 z" fill="#ef4444" />
@@ -316,696 +91,43 @@
       <div class="findings-strip" id="findings-strip"></div>
     </section>
 
-    <!-- 우측: Hello Interview 스타일 단계별 압박 면접 & 피드백 패널 -->
+    <!-- 우측: 4단계 스테퍼 + 압박 면접 대화 + 피드백 패널 -->
     <section class="interview-pane" aria-label="AI 면접관 대화 및 피드백">
-      <div class="brief-box">
-        <div class="brief-title" id="brief-title">시나리오 로딩 중...</div>
-        <div id="brief-desc" style="color:var(--muted); font-size:12px;"></div>
+      <div class="stepper-bar" id="stage-bar" aria-label="면접 진행 단계"></div>
+
+      <div class="brief-box" id="brief-box">
+        <div class="brief-header">
+          <div class="brief-title" id="brief-title">시나리오 로딩 중...</div>
+          <button type="button" id="brief-toggle-btn" class="ghost-btn">브리프 접기 ▴</button>
+        </div>
+        <div id="brief-desc" class="brief-desc"></div>
+        <div id="deferred-topics" class="deferred-list"></div>
       </div>
 
       <div class="chat-scroll" id="chat-scroll"></div>
 
       <div class="composer">
         <textarea id="answer-input" placeholder="현재 단계 질문에 대한 설계 근거와 트레이드오프를 설명하세요. (3단계 HLD에서는 좌측 화이트보드 구조와 함께 채점됩니다. Ctrl+Enter 제출)"></textarea>
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-          <span id="status-msg" style="font-size:12px; color:var(--muted);">준비 완료</span>
-          <button type="button" id="submit-turn-btn" class="primary">화이트보드 + 답변 제출 & 피드백 받기</button>
+        <div class="composer-footer">
+          <span id="status-msg" style="font-size:12px; color:var(--text-muted);">준비 완료</span>
+          <button type="button" id="submit-turn-btn" class="primary">화이트보드 + 답변 제출</button>
         </div>
       </div>
 
       <div class="alpha-calibration-bar">
-        <span style="color:var(--muted);">현직 면접관 판정 검증(홀드아웃 저장):</span>
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <span style="color:var(--text-muted);">현직자 검증(홀드아웃):</span>
+          <span id="calib-status" class="badge ok" style="display:none;"></span>
+        </div>
         <div style="display:flex; gap:6px;">
-          <button type="button" class="calib-btn" data-calib="AGREE">판정 동의</button>
-          <button type="button" class="calib-btn" data-calib="TOO_LENIENT">AI가 너무 후함</button>
-          <button type="button" class="calib-btn" data-calib="TOO_STRICT">AI가 너무 깐깐함</button>
+          <button type="button" class="calib-btn" data-calib="AGREE">동의</button>
+          <button type="button" class="calib-btn" data-calib="TOO_LENIENT">후함</button>
+          <button type="button" class="calib-btn" data-calib="TOO_STRICT">깐깐함</button>
         </div>
       </div>
     </section>
   </main>
 
-  <script>
-    (() => {
-      const STAGES = [
-        { id: 'REQUIREMENTS', label: '1. 요구사항' },
-        { id: 'API_CONTRACT', label: '2. API 계약' },
-        { id: 'HIGH_LEVEL_DESIGN', label: '3. HLD 화이트보드' },
-        { id: 'DEEP_DIVE', label: '4. Deep Dive' },
-        { id: 'COMPLETED', label: '완료' }
-      ];
-
-      const KIND_COLORS = {
-        CLIENT: '#38bdf8',
-        GATEWAY: '#818cf8',
-        SERVICE: '#3b82f6',
-        CACHE: '#f43f5e',
-        QUEUE: '#10b981',
-        DATABASE: '#f59e0b',
-        EXTERNAL_API: '#a855f7'
-      };
-
-      const NODE_W = 164;
-      const NODE_H = 64;
-      const svgNs = 'http://www.w3.org/2000/svg';
-
-      let scenarios = [];
-      let session = null;
-      let board = { scenarioId: '', nodes: [], edges: [] };
-      let findings = [];
-      let mode = 'select'; // select | connect | pen
-      let selectedNodeId = null;
-      let selectedEdgeIdx = null;
-      let connectSourceId = null;
-      let draggingNode = null;
-      let freehandPaths = [];
-      let activePenPoints = null;
-      let turnRatings = {}; // turnIndex -> 'REALISTIC' | 'OFF_TARGET'
-
-      const svg = document.getElementById('arch-svg');
-      const nodeLayer = document.getElementById('node-layer');
-      const edgeLayer = document.getElementById('edge-layer');
-      const penLayer = document.getElementById('pen-layer');
-      const inspectorBar = document.getElementById('inspector-bar');
-      const findingsStrip = document.getElementById('findings-strip');
-      const chatScroll = document.getElementById('chat-scroll');
-      const answerInput = document.getElementById('answer-input');
-      const statusMsg = document.getElementById('status-msg');
-      const scenarioSelect = document.getElementById('scenario-select');
-
-      function svgCoords(evt) {
-        const rect = svg.getBoundingClientRect();
-        const scaleX = 1050 / rect.width;
-        const scaleY = 560 / rect.height;
-        return {
-          x: Math.max(10, Math.min(1040 - NODE_W, (evt.clientX - rect.left) * scaleX)),
-          y: Math.max(10, Math.min(550 - NODE_H, (evt.clientY - rect.top) * scaleY)),
-          rawX: (evt.clientX - rect.left) * scaleX,
-          rawY: (evt.clientY - rect.top) * scaleY
-        };
-      }
-
-      function setMode(nextMode) {
-        mode = nextMode;
-        connectSourceId = null;
-        document.querySelectorAll('.mode-btn').forEach(btn => {
-          btn.classList.toggle('active-tool', btn.dataset.mode === mode);
-        });
-        if (mode === 'connect') {
-          statusMsg.textContent = '연결 시작 노드를 클릭한 뒤 도착 노드를 클릭하세요.';
-        } else if (mode === 'pen') {
-          statusMsg.textContent = '캔버스에 마우스를 드래그해 자유 메모를 그리세요.';
-        } else {
-          statusMsg.textContent = '노드를 드래그해 배치하거나 클릭해 속성을 편집하세요.';
-        }
-        renderBoard();
-      }
-
-      function renderStageBar() {
-        const bar = document.getElementById('stage-bar');
-        bar.innerHTML = '';
-        if (!session) return;
-        const currentIdx = STAGES.findIndex(s => s.id === session.currentStage);
-        STAGES.forEach((st, idx) => {
-          const span = document.createElement('span');
-          span.className = 'stage-pill' + (idx === currentIdx ? ' current' : idx < currentIdx ? ' done' : '');
-          span.textContent = idx > currentIdx && st.id !== 'COMPLETED' ? `${st.label} (잠김)` : st.label;
-          bar.appendChild(span);
-        });
-      }
-
-      function renderInspector() {
-        inspectorBar.innerHTML = '';
-        if (selectedNodeId) {
-          const node = board.nodes.find(n => n.id === selectedNodeId);
-          if (!node) return;
-          const labelInput = document.createElement('input');
-          labelInput.type = 'text';
-          labelInput.value = node.label;
-          labelInput.setAttribute('aria-label', '노드 이름');
-          labelInput.addEventListener('input', () => {
-            node.label = labelInput.value;
-            renderBoard();
-          });
-
-          const haLabel = document.createElement('label');
-          haLabel.style.display = 'flex';
-          haLabel.style.alignItems = 'center';
-          haLabel.style.gap = '4px';
-          const haCheck = document.createElement('input');
-          haCheck.type = 'checkbox';
-          haCheck.checked = Boolean(node.redundant);
-          haCheck.addEventListener('change', () => {
-            node.redundant = haCheck.checked;
-            auditBoardLive();
-          });
-          haLabel.append(haCheck, document.createTextNode('다중화/클러스터(HA) 구성'));
-
-          const delBtn = document.createElement('button');
-          delBtn.type = 'button';
-          delBtn.className = 'danger-btn';
-          delBtn.textContent = '노드 삭제';
-          delBtn.addEventListener('click', () => {
-            board.nodes = board.nodes.filter(n => n.id !== node.id);
-            board.edges = board.edges.filter(e => e.from !== node.id && e.to !== node.id);
-            selectedNodeId = null;
-            auditBoardLive();
-          });
-
-          const tag = document.createElement('span');
-          tag.className = 'badge';
-          tag.textContent = `선택 노드: ${node.kind}`;
-          inspectorBar.append(tag, labelInput, haLabel, delBtn);
-          return;
-        }
-
-        if (selectedEdgeIdx !== null && board.edges[selectedEdgeIdx]) {
-          const edge = board.edges[selectedEdgeIdx];
-          const modeSel = document.createElement('select');
-          ['SYNC', 'ASYNC', 'REPLICATION'].forEach(m => {
-            const opt = document.createElement('option');
-            opt.value = m;
-            opt.textContent = m === 'SYNC' ? 'SYNC (동기 호출)' : m === 'ASYNC' ? 'ASYNC (비동기 이벤트)' : 'REPLICATION (복제/대사)';
-            if (edge.callMode === m) opt.selected = true;
-            modeSel.appendChild(opt);
-          });
-          modeSel.addEventListener('change', () => {
-            edge.callMode = modeSel.value;
-            auditBoardLive();
-          });
-
-          const cbLabel = document.createElement('label');
-          cbLabel.style.display = 'flex';
-          cbLabel.style.alignItems = 'center';
-          cbLabel.style.gap = '4px';
-          const cbCheck = document.createElement('input');
-          cbCheck.type = 'checkbox';
-          cbCheck.checked = Boolean(edge.hasTimeoutOrCb);
-          cbCheck.addEventListener('change', () => {
-            edge.hasTimeoutOrCb = cbCheck.checked;
-            auditBoardLive();
-          });
-          cbLabel.append(cbCheck, document.createTextNode('Timeout + Circuit Breaker 적용'));
-
-          const delBtn = document.createElement('button');
-          delBtn.type = 'button';
-          delBtn.className = 'danger-btn';
-          delBtn.textContent = '연결선 삭제';
-          delBtn.addEventListener('click', () => {
-            board.edges.splice(selectedEdgeIdx, 1);
-            selectedEdgeIdx = null;
-            auditBoardLive();
-          });
-
-          const tag = document.createElement('span');
-          tag.className = 'badge';
-          tag.textContent = `선택 연결: ${edge.from} -> ${edge.to}`;
-          inspectorBar.append(tag, modeSel, cbLabel, delBtn);
-          return;
-        }
-
-        inspectorBar.innerHTML = '<span style="color:var(--muted);">노드 클릭: 이름·다중화(SPOF 해제) 편집 | 화살표 클릭: 동기/비동기·서킷브레이커 토글 | [화살표 연결] 모드: 두 노드를 차례로 클릭해 연결</span>';
-      }
-
-      function renderFindings() {
-        findingsStrip.innerHTML = '';
-        if (!findings || findings.length === 0) {
-          const okDiv = document.createElement('div');
-          okDiv.style.color = '#34d399';
-          okDiv.textContent = '화이트보드 정적 점검: 치명적 단일장애점(SPOF)이나 미보호 외부 동기 호출이 없습니다.';
-          findingsStrip.appendChild(okDiv);
-          return;
-        }
-        findings.forEach(f => {
-          const row = document.createElement('div');
-          row.className = `finding-row ${f.severity || (f.blocksHldGate ? 'BLOCKER' : 'WARNING')}`;
-          row.textContent = `[${f.blocksHldGate ? 'HLD 게이트 차단' : 'Deep Dive 주의'}] ${f.description}`;
-          row.addEventListener('click', () => {
-            if (f.targetEdgeFrom && f.targetEdgeTo) {
-              const idx = board.edges.findIndex(e => e.from === f.targetEdgeFrom && e.to === f.targetEdgeTo);
-              if (idx >= 0) {
-                selectedNodeId = null;
-                selectedEdgeIdx = idx;
-                renderInspector();
-                renderBoard();
-                return;
-              }
-            }
-            if (f.targetNodeId) {
-              selectedEdgeIdx = null;
-              selectedNodeId = f.targetNodeId;
-              renderInspector();
-              renderBoard();
-            }
-          });
-          findingsStrip.appendChild(row);
-        });
-      }
-
-      function renderBoard() {
-        nodeLayer.innerHTML = '';
-        edgeLayer.innerHTML = '';
-        penLayer.innerHTML = '';
-
-        const blockerNodeIds = new Set(findings.filter(f => f.blocksHldGate && f.targetNodeId).map(f => f.targetNodeId));
-        const warnNodeIds = new Set(findings.filter(f => !f.blocksHldGate && f.targetNodeId).map(f => f.targetNodeId));
-        const blockerEdges = new Set(findings.filter(f => f.blocksHldGate && f.targetEdgeFrom && f.targetEdgeTo).map(f => `${f.targetEdgeFrom}->${f.targetEdgeTo}`));
-
-        freehandPaths.forEach(pts => {
-          if (pts.length < 2) return;
-          const p = document.createElementNS(svgNs, 'path');
-          p.setAttribute('d', pts.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`).join(' '));
-          p.setAttribute('fill', 'none');
-          p.setAttribute('stroke', '#94a3b8');
-          p.setAttribute('stroke-width', '2');
-          p.setAttribute('stroke-linecap', 'round');
-          penLayer.appendChild(p);
-        });
-
-        const nodeMap = Object.fromEntries(board.nodes.map(n => [n.id, n]));
-
-        board.edges.forEach((edge, idx) => {
-          const src = nodeMap[edge.from];
-          const dst = nodeMap[edge.to];
-          if (!src || !dst) return;
-
-          const x1 = src.x + NODE_W / 2;
-          const y1 = src.y + NODE_H / 2;
-          const x2 = dst.x + NODE_W / 2;
-          const y2 = dst.y + NODE_H / 2;
-          const dx = x2 - x1;
-          const dy = y2 - y1;
-          const dist = Math.hypot(dx, dy) || 1;
-          const startX = x1 + (dx / dist) * 62;
-          const startY = y1 + (dy / dist) * 32;
-          const endX = x2 - (dx / dist) * 72;
-          const endY = y2 - (dy / dist) * 36;
-
-          const isDanger = blockerEdges.has(`${edge.from}->${edge.to}`);
-          const isSelected = selectedEdgeIdx === idx;
-
-          const g = document.createElementNS(svgNs, 'g');
-          g.style.cursor = 'pointer';
-
-          const line = document.createElementNS(svgNs, 'line');
-          line.setAttribute('x1', startX);
-          line.setAttribute('y1', startY);
-          line.setAttribute('x2', endX);
-          line.setAttribute('y2', endY);
-          line.setAttribute('stroke', isDanger ? '#ef4444' : edge.callMode === 'ASYNC' ? '#34d399' : '#60a5fa');
-          line.setAttribute('stroke-width', isSelected || isDanger ? '3.5' : '2.4');
-          if (edge.callMode !== 'SYNC') line.setAttribute('stroke-dasharray', '6 4');
-          line.setAttribute('marker-end', isDanger ? 'url(#arrow-danger)' : edge.callMode === 'ASYNC' ? 'url(#arrow-async)' : 'url(#arrow-normal)');
-
-          const hitLine = document.createElementNS(svgNs, 'line');
-          hitLine.setAttribute('x1', startX);
-          hitLine.setAttribute('y1', startY);
-          hitLine.setAttribute('x2', endX);
-          hitLine.setAttribute('y2', endY);
-          hitLine.setAttribute('stroke', 'transparent');
-          hitLine.setAttribute('stroke-width', '16');
-
-          const midX = (startX + endX) / 2;
-          const midY = (startY + endY) / 2 - 7;
-          const badgeText = document.createElementNS(svgNs, 'text');
-          badgeText.setAttribute('x', midX);
-          badgeText.setAttribute('y', midY);
-          badgeText.setAttribute('text-anchor', 'middle');
-          badgeText.setAttribute('fill', isDanger ? '#fca5a5' : '#cbd5e1');
-          badgeText.setAttribute('font-size', '11');
-          badgeText.setAttribute('font-weight', '600');
-          const cbMark = edge.callMode === 'SYNC' ? (edge.hasTimeoutOrCb ? ' [CB]' : ' [No-CB!]') : '';
-          badgeText.textContent = `${edge.callMode}${cbMark}`;
-
-          g.append(line, hitLine, badgeText);
-          g.addEventListener('click', (evt) => {
-            evt.stopPropagation();
-            selectedNodeId = null;
-            selectedEdgeIdx = idx;
-            renderInspector();
-            renderBoard();
-          });
-          edgeLayer.appendChild(g);
-        });
-
-        board.nodes.forEach(node => {
-          const g = document.createElementNS(svgNs, 'g');
-          g.setAttribute('transform', `translate(${node.x}, ${node.y})`);
-          g.style.cursor = mode === 'connect' ? 'crosshair' : 'grab';
-
-          const isBlocker = blockerNodeIds.has(node.id);
-          const isWarn = warnNodeIds.has(node.id);
-          const isSelected = selectedNodeId === node.id || connectSourceId === node.id;
-
-          const rect = document.createElementNS(svgNs, 'rect');
-          rect.setAttribute('width', NODE_W);
-          rect.setAttribute('height', NODE_H);
-          rect.setAttribute('rx', '10');
-          rect.setAttribute('fill', '#141d2e');
-          rect.setAttribute('stroke', isBlocker ? '#ef4444' : isWarn ? '#f59e0b' : isSelected ? '#60a5fa' : (KIND_COLORS[node.kind] || '#475569'));
-          rect.setAttribute('stroke-width', isBlocker || isSelected ? '3' : isWarn ? '2.5' : '1.8');
-          if (isWarn && !isBlocker) rect.setAttribute('stroke-dasharray', '5 3');
-
-          const kindText = document.createElementNS(svgNs, 'text');
-          kindText.setAttribute('x', '10');
-          kindText.setAttribute('y', '18');
-          kindText.setAttribute('fill', KIND_COLORS[node.kind] || '#93c5fd');
-          kindText.setAttribute('font-size', '10');
-          kindText.setAttribute('font-weight', '700');
-          kindText.textContent = `${node.kind} · ${node.redundant ? 'HA' : 'Single'}`;
-
-          const titleText = document.createElementNS(svgNs, 'text');
-          titleText.setAttribute('x', '10');
-          titleText.setAttribute('y', '41');
-          titleText.setAttribute('fill', '#f1f5f9');
-          titleText.setAttribute('font-size', '13');
-          titleText.setAttribute('font-weight', '600');
-          titleText.textContent = node.label.length > 18 ? node.label.slice(0, 17) + '…' : node.label;
-
-          g.append(rect, kindText, titleText);
-
-          if (isBlocker || isWarn) {
-            const alertPill = document.createElementNS(svgNs, 'text');
-            alertPill.setAttribute('x', NODE_W - 8);
-            alertPill.setAttribute('y', '18');
-            alertPill.setAttribute('text-anchor', 'end');
-            alertPill.setAttribute('fill', isBlocker ? '#f87171' : '#fbbf24');
-            alertPill.setAttribute('font-size', '10');
-            alertPill.setAttribute('font-weight', '700');
-            alertPill.textContent = isBlocker ? '위험' : 'SPOF';
-            g.appendChild(alertPill);
-          }
-
-          g.addEventListener('pointerdown', (evt) => {
-            evt.stopPropagation();
-            if (mode === 'connect') {
-              if (!connectSourceId) {
-                connectSourceId = node.id;
-                statusMsg.textContent = `출발 노드(${node.label}) 선택됨 -> 도착 노드를 클릭하세요.`;
-                renderBoard();
-              } else if (connectSourceId !== node.id) {
-                const exists = board.edges.some(e => e.from === connectSourceId && e.to === node.id);
-                if (!exists) {
-                  const defaultAsync = node.kind === 'QUEUE';
-                  board.edges.push({
-                    from: connectSourceId,
-                    to: node.id,
-                    callMode: defaultAsync ? 'ASYNC' : 'SYNC',
-                    hasTimeoutOrCb: node.kind !== 'EXTERNAL_API'
-                  });
-                }
-                connectSourceId = null;
-                setMode('select');
-                auditBoardLive();
-              }
-              return;
-            }
-            selectedEdgeIdx = null;
-            selectedNodeId = node.id;
-            const pt = svgCoords(evt);
-            draggingNode = { node, offsetX: pt.rawX - node.x, offsetY: pt.rawY - node.y };
-            renderInspector();
-            renderBoard();
-          });
-
-          nodeLayer.appendChild(g);
-        });
-      }
-
-      svg.addEventListener('pointerdown', (evt) => {
-        if (mode === 'pen') {
-          const pt = svgCoords(evt);
-          activePenPoints = [{ x: pt.rawX, y: pt.rawY }];
-          freehandPaths.push(activePenPoints);
-          renderBoard();
-          return;
-        }
-        selectedNodeId = null;
-        selectedEdgeIdx = null;
-        connectSourceId = null;
-        renderInspector();
-        renderBoard();
-      });
-
-      window.addEventListener('pointermove', (evt) => {
-        if (draggingNode) {
-          const pt = svgCoords(evt);
-          draggingNode.node.x = Math.max(10, Math.min(1040 - NODE_W, pt.rawX - draggingNode.offsetX));
-          draggingNode.node.y = Math.max(10, Math.min(550 - NODE_H, pt.rawY - draggingNode.offsetY));
-          renderBoard();
-        } else if (activePenPoints) {
-          const pt = svgCoords(evt);
-          activePenPoints.push({ x: pt.rawX, y: pt.rawY });
-          renderBoard();
-        }
-      });
-
-      window.addEventListener('pointerup', () => {
-        draggingNode = null;
-        activePenPoints = null;
-      });
-
-      async function auditBoardLive() {
-        renderInspector();
-        try {
-          const res = await fetch('/api/v1/whiteboard/audit', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(board)
-          });
-          if (res.ok) {
-            findings = await res.json();
-          }
-        } catch (_) {}
-        renderFindings();
-        renderBoard();
-      }
-
-      function renderChat() {
-        chatScroll.innerHTML = '';
-        if (!session) return;
-
-        session.turns.forEach(t => {
-          const candCard = document.createElement('div');
-          candCard.className = 'msg-card candidate';
-          candCard.textContent = `[턴 ${t.turnIndex} · ${t.stageAtSubmission}] ${t.candidateAnswer}`;
-          chatScroll.appendChild(candCard);
-
-          const ivCard = document.createElement('div');
-          ivCard.className = 'msg-card interviewer';
-
-          const meta = document.createElement('div');
-          meta.className = 'eval-meta';
-          const ev = t.evaluation;
-          meta.innerHTML = `
-            <span class="badge ${ev.oralDepth >= 'I3' ? 'ok' : 'warn'}">깊이 ${ev.oralDepth}</span>
-            <span class="badge">근거 ${ev.evidenceGrade}</span>
-            <span class="badge ${t.advanced ? 'ok' : 'danger'}">${t.advanced ? '단계 통과' : '현재 단계 압박 유지'}</span>
-            ${ev.bluffingDetected ? '<span class="badge danger">과장/오개념 감지</span>' : ''}
-          `;
-          ivCard.appendChild(meta);
-
-          if (t.holdReason) {
-            const holdP = document.createElement('div');
-            holdP.style.color = '#fca5a5';
-            holdP.style.fontSize = '12px';
-            holdP.style.marginBottom = '6px';
-            holdP.textContent = `보류 사유: ${t.holdReason}`;
-            ivCard.appendChild(holdP);
-          }
-
-          const qText = document.createElement('div');
-          qText.textContent = ev.followupQuestion;
-          ivCard.appendChild(qText);
-
-          // 지인 알파 계측 장치 ①: 매 꼬리질문 옆 현실성 원클릭 버튼
-          const rateRow = document.createElement('div');
-          rateRow.className = 'rate-row';
-          rateRow.innerHTML = '<span>이 꼬리질문이 실제 경력 면접 같았나요?</span>';
-          const btnWrap = document.createElement('div');
-          btnWrap.style.display = 'flex';
-          btnWrap.style.gap = '4px';
-
-          [
-            { key: 'REALISTIC', label: '실제 면접 같음 👍' },
-            { key: 'OFF_TARGET', label: '어색·논점 이탈 👎' }
-          ].forEach(opt => {
-            const b = document.createElement('button');
-            b.type = 'button';
-            b.className = 'rate-btn' + (turnRatings[t.turnIndex] === opt.key ? ' selected' : '');
-            b.textContent = opt.label;
-            b.addEventListener('click', () => {
-              turnRatings[t.turnIndex] = opt.key;
-              renderChat();
-            });
-            btnWrap.appendChild(b);
-          });
-
-          rateRow.appendChild(btnWrap);
-          ivCard.appendChild(rateRow);
-          chatScroll.appendChild(ivCard);
-        });
-
-        const promptCard = document.createElement('div');
-        promptCard.className = 'msg-card interviewer';
-        promptCard.innerHTML = `<div style="font-weight:700; color:#93c5fd; margin-bottom:4px;">현재 면접관 질문 (${session.currentStage})</div><div>${session.currentPrompt}</div>`;
-        chatScroll.appendChild(promptCard);
-        chatScroll.scrollTop = chatScroll.scrollHeight;
-      }
-
-      async function refreshAlphaSummary() {
-        try {
-          const res = await fetch('/api/v1/feedback/summary');
-          if (!res.ok) return;
-          const s = await res.json();
-          const badge = document.getElementById('alpha-summary-badge');
-          if (s.totalSessions === 0) {
-            badge.textContent = '현직자 홀드아웃 0세션 · 질문 현실성 -';
-          } else {
-            badge.textContent = `홀드아웃 ${s.totalSessions}세션 · 질문 현실성 ${(s.realisticProbeRate * 100).toFixed(0)}% · 판정 동의 ${(s.judgmentAgreementRate * 100).toFixed(0)}%`;
-          }
-        } catch (_) {}
-      }
-
-      async function startNewSession(scenarioId) {
-        const res = await fetch('/api/v1/sessions', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ scenarioId })
-        });
-        if (!res.ok) return;
-        session = await res.json();
-        board = JSON.parse(JSON.stringify(session.whiteboard));
-        findings = session.latestFindings || [];
-        selectedNodeId = null;
-        selectedEdgeIdx = null;
-        freehandPaths = [];
-        turnRatings = {};
-
-        document.getElementById('brief-title').textContent = `${session.scenarioTitle} (${session.targetLevel})`;
-        document.getElementById('brief-desc').textContent = session.problemBrief;
-
-        renderStageBar();
-        renderInspector();
-        renderFindings();
-        renderBoard();
-        renderChat();
-        statusMsg.textContent = '새 모의면접 세션이 시작되었습니다.';
-      }
-
-      async function submitTurn() {
-        if (!session) return;
-        const text = answerInput.value.trim();
-        if (!text) {
-          statusMsg.textContent = '설계 설명 답변을 먼저 입력해 주세요.';
-          return;
-        }
-        statusMsg.textContent = '화이트보드 그래프 및 답변 루브릭 평가 중...';
-        const res = await fetch(`/api/v1/sessions/${session.sessionId}/turns`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ candidateAnswer: text, whiteboard: board })
-        });
-        if (!res.ok) {
-          statusMsg.textContent = '제출 중 오류가 발생했습니다.';
-          return;
-        }
-        session = await res.json();
-        board = JSON.parse(JSON.stringify(session.whiteboard));
-        findings = session.latestFindings || [];
-        answerInput.value = '';
-        renderStageBar();
-        renderFindings();
-        renderBoard();
-        renderChat();
-        statusMsg.textContent = '피드백이 반영되었습니다. 캔버스의 색상 표시를 확인하세요.';
-      }
-
-      document.querySelectorAll('.mode-btn').forEach(btn => {
-        btn.addEventListener('click', () => setMode(btn.dataset.mode));
-      });
-
-      document.querySelectorAll('.add-node-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const kind = btn.dataset.kind;
-          const id = 'n-' + Math.random().toString(36).slice(2, 7);
-          const count = board.nodes.filter(n => n.kind === kind).length + 1;
-          board.nodes.push({
-            id,
-            label: `${kind} ${count}`,
-            kind,
-            redundant: kind === 'SERVICE' || kind === 'GATEWAY' || kind === 'CLIENT',
-            x: 160 + ((board.nodes.length * 45) % 520),
-            y: 90 + ((board.nodes.length * 55) % 340)
-          });
-          selectedNodeId = id;
-          selectedEdgeIdx = null;
-          setMode('select');
-          auditBoardLive();
-        });
-      });
-
-      document.getElementById('clear-pen-btn').addEventListener('click', () => {
-        freehandPaths = [];
-        renderBoard();
-      });
-
-      document.getElementById('audit-board-btn').addEventListener('click', auditBoardLive);
-      document.getElementById('submit-turn-btn').addEventListener('click', submitTurn);
-      document.getElementById('new-session-btn').addEventListener('click', () => {
-        if (scenarioSelect.value) startNewSession(scenarioSelect.value);
-      });
-
-      answerInput.addEventListener('keydown', (evt) => {
-        if ((evt.ctrlKey || evt.metaKey) && evt.key === 'Enter') {
-          evt.preventDefault();
-          submitTurn();
-        }
-      });
-
-      // 지인 알파 계측 장치 ②: 최종 판정 동의/후함/깐깐함 홀드아웃 저장
-      document.querySelectorAll('.calib-btn').forEach(btn => {
-        btn.addEventListener('click', async () => {
-          if (!session || session.turns.length === 0) {
-            statusMsg.textContent = '최소 1턴 이상 면접을 진행한 뒤 판정 평가를 저장할 수 있습니다.';
-            return;
-          }
-          const ratingsPayload = session.turns.map(t => ({
-            turnIndex: t.turnIndex,
-            probeQuality: turnRatings[t.turnIndex] || 'REALISTIC'
-          }));
-          const res = await fetch(`/api/v1/sessions/${session.sessionId}/feedback`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              turnRatings: ratingsPayload,
-              finalCalibration: btn.dataset.calib
-            })
-          });
-          if (res.ok) {
-            statusMsg.textContent = `현직자 홀드아웃 평가(${btn.textContent})가 학습 분리 저장소에 기록되었습니다.`;
-            refreshAlphaSummary();
-          }
-        });
-      });
-
-      async function init() {
-        const res = await fetch('/api/v1/scenarios');
-        scenarios = await res.json();
-        scenarioSelect.innerHTML = '';
-        scenarios.forEach(sc => {
-          const opt = document.createElement('option');
-          opt.value = sc.scenarioId;
-          opt.textContent = sc.title;
-          scenarioSelect.appendChild(opt);
-        });
-        await refreshAlphaSummary();
-        if (scenarios.length > 0) {
-          await startNewSession(scenarios[0].scenarioId);
-        }
-      }
-
-      init();
-    })();
-  </script>
+  <script src="/workbench.js"></script>
 </body>
 </html>

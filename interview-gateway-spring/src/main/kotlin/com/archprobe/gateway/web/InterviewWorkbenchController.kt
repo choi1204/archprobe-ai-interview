@@ -17,6 +17,7 @@ data class ScenarioSummaryDto(
     val title: String,
     val targetLevel: String,
     val problemBrief: String,
+    val domainBoundary: com.archprobe.gateway.service.DomainBoundarySpec,
 )
 
 data class StartSessionRequest(
@@ -57,6 +58,7 @@ class InterviewWorkbenchController(
                 title = it.title,
                 targetLevel = it.targetLevel,
                 problemBrief = it.problemBrief,
+                domainBoundary = com.archprobe.gateway.service.DomainBoundaryCatalog.forScenario(it.scenarioId),
             )
         }
 

@@ -7,16 +7,6 @@
     { id: 'COMPLETED', num: '✓', label: '완료' }
   ];
 
-  const KIND_COLORS = {
-    CLIENT: '#38bdf8',
-    GATEWAY: '#818cf8',
-    SERVICE: '#4f8cff',
-    CACHE: '#f43f5e',
-    QUEUE: '#10b981',
-    DATABASE: '#f59e0b',
-    EXTERNAL_API: '#a855f7'
-  };
-
   const STAGE_COACH = {
     REQUIREMENTS: '🧭 Step 1 (요구사항): 아직 화이트보드를 안 그려도 됩니다! 피크 RPS·목표 지연·정합성 vs 가용성 우선순위를 답해보세요.',
     API_CONTRACT: '🧭 Step 2 (API 계약): 중복 방지(멱등 키/유니크 제약)와 실패·품절 시 응답 상태 코드 계약을 정리해 주세요.',
@@ -26,7 +16,14 @@
   };
 
   const NODE_W = 168;
-  const NODE_H = 66;
+  const NODE_H = 72;
+  const STICKY_W = 156;
+  const STICKY_H = 86;
+  const NODE_PAD = 20; // text inset, clears the accent stripe
+  const NODE_RADIUS = 10;
+  const VIEW_W = 1100;
+  const VIEW_H = 620;
+  const THEME_KEY = 'archprobe.theme';
   const GRID_SNAP = 24;
   const svgNs = 'http://www.w3.org/2000/svg';
   const langfuseMeta = document.querySelector('meta[name="langfuse-base-url"]');
@@ -51,7 +48,7 @@
   // Canvas viewport transform (Zoom & Pan)
   let view = { x: 0, y: 0, scale: 1 };
   let mode = 'select'; // select | pan | pen
-  let penColor = '#f8fafc';
+  let penColor = 'ink'; // theme-aware pen token: ink | blue | amber | red
   let spaceDown = false;
   let selectedNodeId = null;
   let selectedEdgeIdx = null;
@@ -98,6 +95,9 @@
   const hintChipsEl = document.getElementById('hint-chips');
   const reportContent = document.getElementById('report-content');
   const resumeModal = document.getElementById('resume-modal');
+  const shortcutsDialog = document.getElementById('shortcuts-dialog');
+  const themeToggle = document.getElementById('theme-toggle');
+  const dotGrid = document.getElementById('dot-grid');
 
   function escapeHtml(str) {
     return String(str ?? '')
@@ -106,6 +106,39 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  }
+
+  function svgEl(tag, className, attrs = {}) {
+    const el = document.createElementNS(svgNs, tag);
+    if (className) el.setAttribute('class', className);
+    Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v));
+    return el;
+  }
+
+  // Truncate by rendered width: Hangul glyphs are about twice as wide as Latin ones.
+  const measureCtx = document.createElement('canvas').getContext('2d');
+  function fitText(text, fontPx, maxWidth) {
+    measureCtx.font = `700 ${fontPx}px ${getComputedStyle(document.body).fontFamily}`;
+    if (measureCtx.measureText(text).width <= maxWidth) return text;
+    const chars = Array.from(text);
+    while (chars.length > 0 && measureCtx.measureText(chars.join('') + '…').width > maxWidth) chars.pop();
+    return chars.join('') + '…';
+  }
+
+  function renderThemeToggle() {
+    const isLight = document.documentElement.dataset.theme === 'light';
+    themeToggle.textContent = isLight ? '🌙 다크' : '☀️ 라이트';
+    themeToggle.setAttribute('aria-label', isLight ? '다크 테마로 전환' : '라이트 테마로 전환');
+  }
+
+  function toggleTheme() {
+    const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+    // Swap every surface in one frame instead of letting only the buttons fade.
+    document.documentElement.classList.add('theme-switching');
+    document.documentElement.dataset.theme = next;
+    requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove('theme-switching')));
+    try { localStorage.setItem(THEME_KEY, next); } catch (_) {}
+    renderThemeToggle();
   }
 
   function snap(v) { return Math.round(v / GRID_SNAP) * GRID_SNAP; }
@@ -146,9 +179,8 @@
   }
 
   function clientToWorld(evt) {
-    const rect = svg.getBoundingClientRect();
-    const vbX = ((evt.clientX - rect.left) / rect.width) * 1100;
-    const vbY = ((evt.clientY - rect.top) / rect.height) * 620;
+    // The CTM accounts for viewBox letterboxing, so drags track the cursor at any pane size.
+    const { x: vbX, y: vbY } = new DOMPoint(evt.clientX, evt.clientY).matrixTransform(svg.getScreenCTM().inverse());
     return {
       x: (vbX - view.x) / view.scale,
       y: (vbY - view.y) / view.scale,
@@ -158,15 +190,29 @@
   }
 
   function applyViewport() {
-    viewportGroup.setAttribute('transform', `translate(${view.x.toFixed(1)}, ${view.y.toFixed(1)}) scale(${view.scale.toFixed(3)})`);
+    const transform = `translate(${view.x.toFixed(1)}, ${view.y.toFixed(1)}) scale(${view.scale.toFixed(3)})`;
+    viewportGroup.setAttribute('transform', transform);
+    dotGrid.setAttribute('patternTransform', transform);
     zoomLabel.textContent = `${Math.round(view.scale * 100)}%`;
+  }
+
+  function zoomAt(vbX, vbY, factor) {
+    const nextScale = Math.max(0.45, Math.min(2.2, view.scale * factor));
+    view.x = vbX - ((vbX - view.x) / view.scale) * nextScale;
+    view.y = vbY - ((vbY - view.y) / view.scale) * nextScale;
+    view.scale = nextScale;
+    applyViewport();
+  }
+
+  function restCursor() {
+    return mode === 'pan' ? 'grab' : mode === 'pen' ? 'crosshair' : 'default';
   }
 
   function setMode(nextMode) {
     mode = nextMode;
     document.querySelectorAll('.dock-btn[data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
     penColorsBar.hidden = mode !== 'pen';
-    svg.style.cursor = mode === 'pan' ? 'grab' : mode === 'pen' ? 'crosshair' : 'default';
+    svg.style.cursor = restCursor();
   }
 
   /* ==================== SCREEN 1: LOBBY ==================== */
@@ -224,9 +270,10 @@
       card.type = 'button';
       card.className = 'sc-card' + (sc.scenarioId === selectedScenarioId ? ' selected' : '');
       const tag = (sc.domainBoundary && sc.domainBoundary.domainTag) || sc.targetLevel;
+      card.setAttribute('aria-pressed', String(sc.scenarioId === selectedScenarioId));
       card.innerHTML = `
-        <span class="pill accent" style="align-self:flex-start;">${escapeHtml(tag)}</span>
         <h4>${escapeHtml(sc.title)}</h4>
+        <span class="sc-tag">${escapeHtml(tag)}</span>
         <p>${escapeHtml(sc.problemBrief)}</p>
       `;
       card.addEventListener('click', () => {
@@ -236,6 +283,12 @@
       });
       grid.appendChild(card);
     });
+    if (filtered.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-note';
+      empty.textContent = '조건에 맞는 시나리오가 없습니다. 검색어를 줄이거나 전체 필터를 선택해 보세요.';
+      grid.appendChild(empty);
+    }
   }
 
   /* ==================== SCREEN 2: INTERVIEW ROOM ==================== */
@@ -357,6 +410,7 @@
       closeBtn.type = 'button';
       closeBtn.className = 'btn-xs';
       closeBtn.textContent = '✕';
+      closeBtn.setAttribute('aria-label', '편집 패널 닫기');
       closeBtn.addEventListener('click', () => { selectedNodeId = null; renderInspector(); renderBoard(); });
       head.appendChild(closeBtn);
 
@@ -366,9 +420,7 @@
       input.addEventListener('input', () => { node.label = input.value; renderBoard(); });
 
       const haLabel = document.createElement('label');
-      haLabel.style.display = 'flex';
-      haLabel.style.alignItems = 'center';
-      haLabel.style.gap = '6px';
+      haLabel.className = 'check-row';
       const haCheck = document.createElement('input');
       haCheck.type = 'checkbox';
       haCheck.checked = Boolean(node.redundant);
@@ -393,11 +445,12 @@
 
       const head = document.createElement('div');
       head.className = 'inspector-head';
-      head.innerHTML = `<span class="mono">${isDanger ? '🚨 BLOCKER 연결' : '연결선 편집'}</span>`;
+      head.innerHTML = `<span class="mono">${isDanger ? 'BLOCKER 연결' : '연결선 편집'}</span>`;
       const closeBtn = document.createElement('button');
       closeBtn.type = 'button';
       closeBtn.className = 'btn-xs';
       closeBtn.textContent = '✕';
+      closeBtn.setAttribute('aria-label', '편집 패널 닫기');
       closeBtn.addEventListener('click', () => { selectedEdgeIdx = null; renderInspector(); renderBoard(); });
       head.appendChild(closeBtn);
 
@@ -412,9 +465,7 @@
       modeSel.addEventListener('change', () => { pushUndo(); edge.callMode = modeSel.value; auditBoardLive(); });
 
       const cbLabel = document.createElement('label');
-      cbLabel.style.display = 'flex';
-      cbLabel.style.alignItems = 'center';
-      cbLabel.style.gap = '6px';
+      cbLabel.className = 'check-row';
       const cbCheck = document.createElement('input');
       cbCheck.type = 'checkbox';
       cbCheck.checked = Boolean(edge.hasTimeoutOrCb);
@@ -456,8 +507,9 @@
 
   function openInlineEditor(worldX, worldY, initialText, onCommit) {
     const rect = svg.getBoundingClientRect();
-    const screenX = ((worldX * view.scale + view.x) / 1100) * rect.width;
-    const screenY = ((worldY * view.scale + view.y) / 620) * rect.height;
+    const pt = new DOMPoint(worldX, worldY).matrixTransform(viewportGroup.getScreenCTM());
+    const screenX = pt.x - rect.left;
+    const screenY = pt.y - rect.top;
     inlineEditor.style.left = `${Math.max(8, screenX)}px`;
     inlineEditor.style.top = `${Math.max(8, screenY)}px`;
     inlineEditor.value = initialText;
@@ -499,7 +551,7 @@
 
     if (sorted.length === 0) {
       const ok = document.createElement('div');
-      ok.style.color = '#34d399';
+      ok.className = 'finding-ok';
       ok.textContent = '✓ 치명적 단일장애점(SPOF)이나 미보호 외부 동기 호출이 없습니다.';
       findingsStrip.appendChild(ok);
       return;
@@ -565,10 +617,12 @@
       cx2 = x2;
       cy2 = y2 - dir * offset;
     }
+    // Between tightly packed nodes the label would hide under the cards, so drop it below them.
+    const tight = horizontal && Math.abs(x2 - x1) < 100;
     return {
       d: `M ${x1} ${y1} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${x2} ${y2}`,
       midX: (x1 + x2) / 2,
-      midY: (y1 + y2) / 2
+      midY: tight ? Math.max(src.y, dst.y) + NODE_H + 16 : (y1 + y2) / 2
     };
   }
 
@@ -585,50 +639,24 @@
 
     // 1. Sticky Notes
     stickies.forEach(st => {
-      const g = document.createElementNS(svgNs, 'g');
-      g.setAttribute('transform', `translate(${st.x}, ${st.y})`);
-      g.style.cursor = 'grab';
-      const rect = document.createElementNS(svgNs, 'rect');
-      rect.setAttribute('width', '156');
-      rect.setAttribute('height', '86');
-      rect.setAttribute('rx', '8');
-      rect.setAttribute('fill', '#fef08a');
-      rect.setAttribute('stroke', selectedStickyId === st.id ? '#4f8cff' : '#eab308');
-      rect.setAttribute('stroke-width', selectedStickyId === st.id ? '2.5' : '1.2');
-
-      const txt = document.createElementNS(svgNs, 'text');
-      txt.setAttribute('x', '10');
-      txt.setAttribute('y', '24');
-      txt.setAttribute('fill', '#1e293b');
-      txt.setAttribute('font-size', '12');
-      txt.setAttribute('font-weight', '600');
-      txt.textContent = st.text.length > 20 ? st.text.slice(0, 19) + '…' : st.text;
-
-      const hint = document.createElementNS(svgNs, 'text');
-      hint.setAttribute('x', '10');
-      hint.setAttribute('y', '74');
-      hint.setAttribute('fill', '#713f12');
-      hint.setAttribute('font-size', '9.5');
+      const g = svgEl('g', 'sticky' + (selectedStickyId === st.id ? ' selected' : ''), { transform: `translate(${st.x}, ${st.y})` });
+      const rect = svgEl('rect', 'sticky-card', { width: STICKY_W, height: STICKY_H, rx: 4 });
+      const txt = svgEl('text', 'sticky-text', { x: 12, y: 26 });
+      txt.textContent = fitText(st.text, 12.5, 132);
+      const hint = svgEl('text', 'sticky-hint', { x: 12, y: 74 });
       hint.textContent = '더블클릭 편집 · Del 삭제';
 
       g.append(rect, txt, hint);
       g.addEventListener('pointerdown', (e) => {
+        if (mode !== 'select' || spaceDown || e.button !== 0) return;
         e.stopPropagation();
         selectedStickyId = st.id;
         selectedNodeId = null;
         selectedEdgeIdx = null;
         const pt = clientToWorld(e);
-        draggingSticky = { st, offsetX: pt.x - st.x, offsetY: pt.y - st.y };
+        draggingSticky = { st, offsetX: pt.x - st.x, offsetY: pt.y - st.y, moved: false };
         renderInspector();
         renderBoard();
-      });
-      g.addEventListener('dblclick', (e) => {
-        e.stopPropagation();
-        openInlineEditor(st.x + 8, st.y + 8, st.text, (val) => {
-          pushUndo();
-          st.text = val;
-          renderBoard();
-        });
       });
       stickyLayer.appendChild(g);
     });
@@ -636,13 +664,9 @@
     // 2. Freehand Pen Strokes
     freehandPaths.forEach(stroke => {
       if (stroke.points.length < 2) return;
-      const p = document.createElementNS(svgNs, 'path');
-      p.setAttribute('d', stroke.points.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`).join(' '));
-      p.setAttribute('fill', 'none');
-      p.setAttribute('stroke', stroke.color || '#f8fafc');
-      p.setAttribute('stroke-width', '2.4');
-      p.setAttribute('stroke-linecap', 'round');
-      p.setAttribute('stroke-linejoin', 'round');
+      const p = svgEl('path', `pen-stroke pen-${stroke.color}`, {
+        d: stroke.points.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`).join(' ')
+      });
       penLayer.appendChild(p);
     });
 
@@ -658,52 +682,22 @@
       const isSelected = selectedEdgeIdx === idx;
       const isPulsed = pulseTarget && pulseTarget.type === 'edge' && pulseTarget.key === edgeKey;
 
-      const g = document.createElementNS(svgNs, 'g');
-      g.style.cursor = 'pointer';
-
-      const strokeColor = isDanger ? '#f43f5e' : edge.callMode === 'ASYNC' ? '#34d399' : edge.callMode === 'REPLICATION' ? '#a855f7' : '#60a5fa';
+      const g = svgEl('g', `edge ${edge.callMode}${isDanger ? ' danger' : ''}${isSelected ? ' selected' : ''}`);
       const markerEnd = isDanger ? 'url(#arrow-danger)' : edge.callMode === 'ASYNC' ? 'url(#arrow-async)' : edge.callMode === 'REPLICATION' ? 'url(#arrow-rep)' : 'url(#arrow-normal)';
 
-      const path = document.createElementNS(svgNs, 'path');
-      path.setAttribute('d', d);
-      path.setAttribute('fill', 'none');
-      path.setAttribute('stroke', strokeColor);
-      path.setAttribute('stroke-width', isSelected || isDanger ? '3.4' : '2.4');
-      if (edge.callMode !== 'SYNC') path.setAttribute('stroke-dasharray', '6 4');
-      path.setAttribute('marker-end', markerEnd);
-      if (isDanger) path.setAttribute('filter', 'url(#blocker-glow)');
-      if (isPulsed) path.classList.add('svg-focus-pulse');
-
-      const hit = document.createElementNS(svgNs, 'path');
-      hit.setAttribute('d', d);
-      hit.setAttribute('fill', 'none');
-      hit.setAttribute('stroke', 'transparent');
-      hit.setAttribute('stroke-width', '16');
+      const path = svgEl('path', 'edge-line' + (isPulsed ? ' svg-focus-pulse' : ''), { d, 'marker-end': markerEnd });
+      const hit = svgEl('path', 'edge-hit', { d });
 
       const cbMark = edge.callMode === 'SYNC' ? (edge.hasTimeoutOrCb ? ' [CB]' : ' [No-CB!]') : '';
       const labelStr = `${edge.callMode}${cbMark}`;
       const pillW = Math.max(66, labelStr.length * 7.2 + 12);
-      const pillBg = document.createElementNS(svgNs, 'rect');
-      pillBg.setAttribute('x', midX - pillW / 2);
-      pillBg.setAttribute('y', midY - 11);
-      pillBg.setAttribute('width', pillW);
-      pillBg.setAttribute('height', '18');
-      pillBg.setAttribute('rx', '5');
-      pillBg.setAttribute('fill', isDanger ? '#3f1320' : '#111623');
-      pillBg.setAttribute('stroke', isDanger ? '#f43f5e' : 'rgba(148,163,184,0.3)');
-
-      const txt = document.createElementNS(svgNs, 'text');
-      txt.setAttribute('x', midX);
-      txt.setAttribute('y', midY + 2);
-      txt.setAttribute('text-anchor', 'middle');
-      txt.setAttribute('fill', isDanger ? '#fda4af' : '#cbd5e1');
-      txt.setAttribute('font-size', '10.5');
-      txt.setAttribute('font-weight', '700');
-      txt.setAttribute('font-family', 'JetBrains Mono, monospace');
+      const pillBg = svgEl('rect', 'edge-pill', { x: midX - pillW / 2, y: midY - 11, width: pillW, height: 18, rx: 5 });
+      const txt = svgEl('text', 'edge-text', { x: midX, y: midY + 2 });
       txt.textContent = labelStr;
 
       g.append(path, hit, pillBg, txt);
-      g.addEventListener('click', (e) => {
+      g.addEventListener('pointerdown', (e) => {
+        if (mode !== 'select' || spaceDown || e.button !== 0) return;
         e.stopPropagation();
         selectedNodeId = null;
         selectedStickyId = null;
@@ -716,83 +710,48 @@
 
     // 4. Live Rubber-band Port Drag Preview
     if (portDrag) {
-      const p = document.createElementNS(svgNs, 'path');
       const midX = (portDrag.startX + portDrag.curX) / 2;
-      p.setAttribute('d', `M ${portDrag.startX} ${portDrag.startY} C ${midX} ${portDrag.startY}, ${midX} ${portDrag.curY}, ${portDrag.curX} ${portDrag.curY}`);
-      p.setAttribute('fill', 'none');
-      p.setAttribute('stroke', '#4f8cff');
-      p.setAttribute('stroke-width', '2.5');
-      p.setAttribute('stroke-dasharray', '6 4');
-      p.setAttribute('marker-end', 'url(#arrow-normal)');
+      const p = svgEl('path', 'edge-line preview', {
+        d: `M ${portDrag.startX} ${portDrag.startY} C ${midX} ${portDrag.startY}, ${midX} ${portDrag.curY}, ${portDrag.curX} ${portDrag.curY}`,
+        'marker-end': 'url(#arrow-normal)'
+      });
       tempEdgeLayer.appendChild(p);
     }
 
     // 5. Nodes + 4 Hover Connection Ports
     board.nodes.forEach(node => {
-      const g = document.createElementNS(svgNs, 'g');
-      g.setAttribute('class', 'node-group' + (portDrag ? ' connecting' : ''));
-      g.setAttribute('transform', `translate(${node.x}, ${node.y})`);
-      g.style.cursor = 'grab';
-
       const isBlocker = blockerNodeIds.has(node.id);
       const isWarn = warnNodeIds.has(node.id);
       const isSelected = selectedNodeId === node.id;
       const isPulsed = pulseTarget && pulseTarget.type === 'node' && pulseTarget.key === node.id;
 
+      const g = svgEl('g', ['node-group', `kind-${node.kind}`, portDrag && 'connecting', isSelected && 'selected', isBlocker ? 'blocker' : isWarn && 'warn'].filter(Boolean).join(' '), {
+        transform: `translate(${node.x}, ${node.y})`
+      });
+      g.style.cursor = 'grab';
+
       if (isSelected) {
-        const ring = document.createElementNS(svgNs, 'rect');
-        ring.setAttribute('x', '-4');
-        ring.setAttribute('y', '-4');
-        ring.setAttribute('width', NODE_W + 8);
-        ring.setAttribute('height', NODE_H + 8);
-        ring.setAttribute('rx', '14');
-        ring.setAttribute('fill', 'none');
-        ring.setAttribute('stroke', '#60a5fa');
-        ring.setAttribute('stroke-width', '2');
-        if (isPulsed) ring.classList.add('svg-focus-pulse');
-        g.appendChild(ring);
+        g.appendChild(svgEl('rect', 'node-ring' + (isPulsed ? ' svg-focus-pulse' : ''), {
+          x: -4, y: -4, width: NODE_W + 8, height: NODE_H + 8, rx: NODE_RADIUS + 4
+        }));
       }
 
-      const rect = document.createElementNS(svgNs, 'rect');
-      rect.setAttribute('width', NODE_W);
-      rect.setAttribute('height', NODE_H);
-      rect.setAttribute('rx', '11');
-      rect.setAttribute('fill', isBlocker ? '#1f121b' : '#131a29');
-      rect.setAttribute('stroke', isBlocker ? '#f43f5e' : isWarn ? '#f59e0b' : (KIND_COLORS[node.kind] || '#475569'));
-      rect.setAttribute('stroke-width', isBlocker ? '2.8' : isWarn ? '2.4' : '1.8');
-      if (isWarn && !isBlocker) rect.setAttribute('stroke-dasharray', '5 3');
-      if (isBlocker) rect.setAttribute('filter', 'url(#blocker-glow)');
-
-      const kindText = document.createElementNS(svgNs, 'text');
-      kindText.setAttribute('x', '12');
-      kindText.setAttribute('y', '21');
-      kindText.setAttribute('fill', KIND_COLORS[node.kind] || '#93c5fd');
-      kindText.setAttribute('font-size', '10');
-      kindText.setAttribute('font-weight', '700');
-      kindText.setAttribute('font-family', 'JetBrains Mono, monospace');
+      const rect = svgEl('rect', 'node-card', { width: NODE_W, height: NODE_H, rx: NODE_RADIUS });
+      // Left accent stripe follows the card's rounded corners.
+      const r = NODE_RADIUS;
+      const stripe = svgEl('path', 'node-stripe', {
+        d: `M ${r} 0 H 6 V ${NODE_H} H ${r} A ${r} ${r} 0 0 1 0 ${NODE_H - r} V ${r} A ${r} ${r} 0 0 1 ${r} 0 Z`
+      });
+      const kindText = svgEl('text', 'node-kind', { x: NODE_PAD, y: 26 });
       kindText.textContent = `${node.kind} · ${node.redundant ? 'HA' : 'Single'}`;
-
-      const titleText = document.createElementNS(svgNs, 'text');
-      titleText.setAttribute('x', '12');
-      titleText.setAttribute('y', '45');
-      titleText.setAttribute('fill', '#f8fafc');
-      titleText.setAttribute('font-size', '13.5');
-      titleText.setAttribute('font-weight', '700');
-      titleText.textContent = node.label.length > 18 ? node.label.slice(0, 17) + '…' : node.label;
-
-      g.append(rect, kindText, titleText);
+      const titleText = svgEl('text', 'node-title', { x: NODE_PAD, y: 50 });
+      titleText.textContent = fitText(node.label, 14, NODE_W - NODE_PAD - 12);
+      g.append(rect, stripe, kindText, titleText);
 
       if (isBlocker || isWarn) {
-        const alertPill = document.createElementNS(svgNs, 'text');
-        alertPill.setAttribute('x', NODE_W - 10);
-        alertPill.setAttribute('y', '21');
-        alertPill.setAttribute('text-anchor', 'end');
-        alertPill.setAttribute('fill', isBlocker ? '#fda4af' : '#fbbf24');
-        alertPill.setAttribute('font-size', '10');
-        alertPill.setAttribute('font-weight', '700');
-        alertPill.setAttribute('font-family', 'JetBrains Mono, monospace');
-        alertPill.textContent = isBlocker ? 'BLOCKER' : 'SPOF';
-        g.appendChild(alertPill);
+        const alertText = svgEl('text', 'node-alert', { x: NODE_W - 4, y: -8 });
+        alertText.textContent = isBlocker ? 'BLOCKER' : 'SPOF';
+        g.appendChild(alertText);
       }
 
       // 4 Hover Connection Ports (Drag to connect!)
@@ -802,15 +761,9 @@
         { cx: NODE_W / 2, cy: NODE_H },
         { cx: 0, cy: NODE_H / 2 }
       ].forEach(pt => {
-        const dot = document.createElementNS(svgNs, 'circle');
-        dot.setAttribute('class', 'port-dot');
-        dot.setAttribute('cx', pt.cx);
-        dot.setAttribute('cy', pt.cy);
-        dot.setAttribute('r', '5.5');
-        dot.setAttribute('fill', '#4f8cff');
-        dot.setAttribute('stroke', '#090c14');
-        dot.setAttribute('stroke-width', '2');
+        const dot = svgEl('circle', 'port-dot', { cx: pt.cx, cy: pt.cy, r: 6 });
         dot.addEventListener('pointerdown', (e) => {
+          if (mode !== 'select' || spaceDown || e.button !== 0) return;
           e.stopPropagation();
           portDrag = {
             fromId: node.id,
@@ -825,7 +778,7 @@
       });
 
       g.addEventListener('pointerdown', (e) => {
-        if (mode === 'pan' || spaceDown || mode === 'pen') return;
+        if (mode !== 'select' || spaceDown || e.button !== 0) return;
         e.stopPropagation();
         selectedEdgeIdx = null;
         selectedStickyId = null;
@@ -834,16 +787,6 @@
         draggingNode = { node, offsetX: pt.x - node.x, offsetY: pt.y - node.y, moved: false };
         renderInspector();
         renderBoard();
-      });
-
-      g.addEventListener('dblclick', (e) => {
-        e.stopPropagation();
-        openInlineEditor(node.x + 10, node.y + 24, node.label, (val) => {
-          pushUndo();
-          node.label = val;
-          renderInspector();
-          renderBoard();
-        });
       });
 
       nodeLayer.appendChild(g);
@@ -856,15 +799,8 @@
   // Canvas pointer & wheel interactions
   svg.addEventListener('wheel', (e) => {
     e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.1 : 0.9;
-    const nextScale = Math.max(0.45, Math.min(2.2, view.scale * factor));
-    const rect = svg.getBoundingClientRect();
-    const vbX = ((e.clientX - rect.left) / rect.width) * 1100;
-    const vbY = ((e.clientY - rect.top) / rect.height) * 620;
-    view.x = vbX - ((vbX - view.x) / view.scale) * nextScale;
-    view.y = vbY - ((vbY - view.y) / view.scale) * nextScale;
-    view.scale = nextScale;
-    applyViewport();
+    const { vbX, vbY } = clientToWorld(e);
+    zoomAt(vbX, vbY, e.deltaY < 0 ? 1.1 : 0.9);
   }, { passive: false });
 
   svg.addEventListener('pointerdown', (e) => {
@@ -887,6 +823,35 @@
     selectedStickyId = null;
     renderInspector();
     renderBoard();
+  });
+
+  // Selecting re-renders the board on pointerdown, which removes the pressed element, so browsers
+  // never dispatch click/dblclick. Use the second mousedown and hit-test the board model instead.
+  svg.addEventListener('mousedown', (e) => {
+    if (e.detail !== 2 || e.button !== 0 || mode !== 'select' || spaceDown || portDrag) return;
+    e.preventDefault(); // keep focus in the editor opened below
+    draggingNode = null;
+    draggingSticky = null;
+    const pt = clientToWorld(e);
+    const hit = (x, y, w, h) => pt.x >= x && pt.x <= x + w && pt.y >= y && pt.y <= y + h;
+    const node = [...board.nodes].reverse().find(n => hit(n.x, n.y, NODE_W, NODE_H));
+    if (node) {
+      openInlineEditor(node.x + 10, node.y + 24, node.label, (val) => {
+        pushUndo();
+        node.label = val;
+        renderInspector();
+        renderBoard();
+      });
+      return;
+    }
+    const st = [...stickies].reverse().find(s => hit(s.x, s.y, STICKY_W, STICKY_H));
+    if (st) {
+      openInlineEditor(st.x + 8, st.y + 8, st.text, (val) => {
+        pushUndo();
+        st.text = val;
+        renderBoard();
+      });
+    }
   });
 
   window.addEventListener('pointermove', (e) => {
@@ -913,6 +878,7 @@
       return;
     }
     if (draggingSticky) {
+      if (!draggingSticky.moved) { pushUndo(); draggingSticky.moved = true; }
       const pt = clientToWorld(e);
       draggingSticky.st.x = snap(pt.x - draggingSticky.offsetX);
       draggingSticky.st.y = snap(pt.y - draggingSticky.offsetY);
@@ -929,7 +895,7 @@
   window.addEventListener('pointerup', (e) => {
     if (panning) {
       panning = null;
-      svg.style.cursor = mode === 'pan' ? 'grab' : 'default';
+      svg.style.cursor = spaceDown ? 'grab' : restCursor();
     }
     if (portDrag) {
       const pt = clientToWorld(e);
@@ -961,20 +927,26 @@
     activePenStroke = null;
   });
 
-  // Keyboard shortcuts (Space=Pan, Delete=Remove, Ctrl+Z/Y=Undo/Redo)
+  // Keyboard shortcuts (Space=Pan, Delete=Remove, Ctrl+Z/Y=Undo/Redo, ?=Help)
   window.addEventListener('keydown', (e) => {
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
-    if (e.code === 'Space') { spaceDown = true; svg.style.cursor = 'grab'; }
+    // Off the whiteboard, Space keeps its native role (scrolling, pressing the focused button).
+    if (shortcutsDialog.open || !screens.room.classList.contains('active')) return;
+    if (e.code === 'Space') { e.preventDefault(); spaceDown = true; if (!panning) svg.style.cursor = 'grab'; }
+    if (e.key === '?') { e.preventDefault(); shortcutsDialog.showModal(); }
     if (e.key === 'Delete' || e.key === 'Backspace') { deleteSelected(); }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); doUndo(); }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); doRedo(); }
   });
   window.addEventListener('keyup', (e) => {
-    if (e.code === 'Space') { spaceDown = false; svg.style.cursor = mode === 'pan' ? 'grab' : 'default'; }
+    if (e.code === 'Space') { spaceDown = false; svg.style.cursor = restCursor(); }
   });
+  // Releasing Space in another window never reaches us, so do not leave pan mode stuck on.
+  window.addEventListener('blur', () => { spaceDown = false; svg.style.cursor = restCursor(); });
 
   async function auditBoardLive() {
     renderInspector();
+    renderBoard(); // show the edit immediately; findings repaint once the audit returns
     try {
       const res = await fetch('/api/v1/whiteboard/audit', {
         method: 'POST',
@@ -995,7 +967,7 @@
     session.turns.forEach(t => {
       const cand = document.createElement('div');
       cand.className = 'msg-card candidate';
-      cand.innerHTML = `<div class="mono" style="font-size:11px; color:var(--muted); margin-bottom:4px;">내 답변 · T${t.turnIndex} · ${escapeHtml(t.stageAtSubmission)}</div>`;
+      cand.innerHTML = `<div class="msg-meta">내 답변 · T${t.turnIndex} · ${escapeHtml(t.stageAtSubmission)}</div>`;
       const body = document.createElement('div');
       body.textContent = t.candidateAnswer;
       cand.appendChild(body);
@@ -1058,7 +1030,7 @@
         const det = document.createElement('details');
         det.className = 'rubric-details';
         const sum = document.createElement('summary');
-        sum.textContent = `▸ Judge 근거 보기 (충족 ${sat.length} / 부족 ${gaps.length} · 렌즈 ${ev.nextProbeLens})`;
+        sum.textContent = `Judge 근거 보기 (충족 ${sat.length} / 부족 ${gaps.length} · 렌즈 ${ev.nextProbeLens})`;
         det.appendChild(sum);
         const chips = document.createElement('div');
         chips.className = 'checkpoint-chips';
@@ -1072,8 +1044,7 @@
       rateRow.className = 'rate-row';
       rateRow.innerHTML = '<span>질문이 실제 면접 같았나요?</span>';
       const wrap = document.createElement('div');
-      wrap.style.display = 'flex';
-      wrap.style.gap = '4px';
+      wrap.className = 'rate-options';
       [
         { key: 'REALISTIC', label: '👍 실제 같음', cls: 'selected-up' },
         { key: 'OFF_TARGET', label: '👎 어색함', cls: 'selected-down' }
@@ -1093,9 +1064,7 @@
     const cur = document.createElement('div');
     cur.className = 'msg-card interviewer';
     const curHead = document.createElement('div');
-    curHead.style.fontWeight = '700';
-    curHead.style.color = '#93c5fd';
-    curHead.style.marginBottom = '4px';
+    curHead.className = 'msg-current';
     curHead.textContent = `현재 면접관 질문 (${session.currentStage})`;
     const curBody = document.createElement('div');
     curBody.textContent = session.currentPrompt;
@@ -1125,12 +1094,12 @@
     hero.className = 'score-hero';
     hero.innerHTML = `
       <div>
+        <h1>다차원 시스템 디자인 분석 리포트</h1>
+        <div class="score-meta">총 ${session.turns.length}턴 진행 · 통과 ${passedCount}회 · 과장 감지 ${bluffCount}건 · 잔여 블로커 ${blockerCount}건</div>
         <span class="pill ${session.currentStage === 'COMPLETED' ? 'ok' : 'accent'}">${session.currentStage === 'COMPLETED' ? '면접 완료' : '진행 중 중간 리포트'} · ${escapeHtml(session.scenarioTitle)}</span>
-        <h1 style="margin:8px 0 4px; font-size:21px;">다차원 시스템 디자인 분석 리포트</h1>
-        <div style="color:var(--text-2); font-size:13px;">총 ${session.turns.length}턴 진행 · 통과 ${passedCount}회 · 과장 감지 ${bluffCount}건 · 잔여 블로커 ${blockerCount}건</div>
       </div>
-      <div style="text-align:right;">
-        <div style="font-size:11px; color:var(--muted);">평균 수직 깊이</div>
+      <div class="score-side">
+        <div>평균 수직 깊이</div>
         <div class="score-big">I${avgDepth}</div>
       </div>
     `;
@@ -1143,10 +1112,10 @@
     const pctBoard = blockerCount === 0 ? 100 : 45;
     const pctBluff = bluffCount === 0 ? 100 : Math.max(20, 100 - bluffCount * 35);
     bars.innerHTML = `
-      <div class="bar-card"><div style="font-size:11.5px;color:var(--muted);">수직 깊이 (I1~I5)</div><div style="font-size:17px;font-weight:700;margin-top:4px;">I${avgDepth} / I5</div><div class="bar-track"><div class="bar-fill ok" style="width:${pctDepth}%"></div></div></div>
-      <div class="bar-card"><div style="font-size:11.5px;color:var(--muted);">단계 게이트 통과율</div><div style="font-size:17px;font-weight:700;margin-top:4px;">${pctGate}%</div><div class="bar-track"><div class="bar-fill" style="width:${pctGate}%"></div></div></div>
-      <div class="bar-card"><div style="font-size:11.5px;color:var(--muted);">화이트보드 안정성</div><div style="font-size:17px;font-weight:700;margin-top:4px;">${blockerCount === 0 ? '정상' : `Blocker ${blockerCount}`}</div><div class="bar-track"><div class="bar-fill ok" style="width:${pctBoard}%"></div></div></div>
-      <div class="bar-card"><div style="font-size:11.5px;color:var(--muted);">과장/오개념 방어</div><div style="font-size:17px;font-weight:700;margin-top:4px;">${bluffCount}건 감지</div><div class="bar-track"><div class="bar-fill ok" style="width:${pctBluff}%"></div></div></div>
+      <div class="bar-card"><div class="bar-label">수직 깊이 (I1~I5)</div><div class="bar-value">I${avgDepth} / I5</div><div class="bar-track"><div class="bar-fill ok" style="width:${pctDepth}%"></div></div></div>
+      <div class="bar-card"><div class="bar-label">단계 게이트 통과율</div><div class="bar-value">${pctGate}%</div><div class="bar-track"><div class="bar-fill" style="width:${pctGate}%"></div></div></div>
+      <div class="bar-card"><div class="bar-label">화이트보드 안정성</div><div class="bar-value">${blockerCount === 0 ? '정상' : `Blocker ${blockerCount}`}</div><div class="bar-track"><div class="bar-fill ok" style="width:${pctBoard}%"></div></div></div>
+      <div class="bar-card"><div class="bar-label">과장/오개념 방어</div><div class="bar-value">${bluffCount}건 감지</div><div class="bar-track"><div class="bar-fill ok" style="width:${pctBluff}%"></div></div></div>
     `;
     reportContent.appendChild(bars);
 
@@ -1158,17 +1127,17 @@
         ? ev.detectedGaps.map(g => `• ${g}`).join('\n')
         : '• 핵심 체크포인트를 모두 충족했습니다.';
       rev.innerHTML = `
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <div class="turn-head">
           <strong>Turn ${t.turnIndex} · ${escapeHtml(t.stageAtSubmission)}</strong>
-          <div style="display:flex; gap:5px;">
+          <div class="turn-badges">
             <span class="badge mono depth-${escapeHtml(ev.oralDepth)}">깊이 ${escapeHtml(ev.oralDepth)}</span>
             <span class="badge mono">근거 ${escapeHtml(ev.evidenceGrade)}</span>
             ${ev.abstained ? '<span class="badge abstain">ABSTAIN</span>' : ''}
           </div>
         </div>
         <div class="guide-compare">
-          <div class="gc-box"><strong style="color:var(--text);">내 답변</strong><br/>${escapeHtml(t.candidateAnswer)}</div>
-          <div class="gc-box"><strong style="color:#34d399;">보강 포인트 & 다음 꼬리질문</strong><br/>${escapeHtml(gapsText).replace(/\n/g, '<br/>')}<br/><br/><em>"${escapeHtml(ev.followupQuestion)}"</em></div>
+          <div class="gc-box"><strong>내 답변</strong><br/>${escapeHtml(t.candidateAnswer)}</div>
+          <div class="gc-box improve"><strong>보강 포인트 & 다음 꼬리질문</strong><br/>${escapeHtml(gapsText).replace(/\n/g, '<br/>')}<br/><br/><em>"${escapeHtml(ev.followupQuestion)}"</em></div>
         </div>
       `;
       reportContent.appendChild(rev);
@@ -1182,13 +1151,13 @@
       : '';
     calib.innerHTML = `
       <div>
-        <div style="display:flex; align-items:center; gap:8px;">
+        <div class="calib-title">
           <strong>현직자 판정 검증 (ADR-004 홀드아웃 → Langfuse Score)</strong>
           ${savedText}
         </div>
-        <div style="font-size:12px; color:var(--muted); margin-top:3px;">오늘 AI 면접관 판정이 실제 현직 면접관 기준과 얼마나 일치했나요?</div>
+        <div class="calib-note">오늘 AI 면접관 판정이 실제 현직 면접관 기준과 얼마나 일치했나요?</div>
       </div>
-      <div style="display:flex; gap:8px;">
+      <div class="calib-actions">
         <button type="button" class="btn-ghost calib-btn ${savedCalibration && savedCalibration.calib === 'AGREE' ? 'selected' : ''}" data-calib="AGREE">판정 동의 ✓</button>
         <button type="button" class="btn-ghost calib-btn ${savedCalibration && savedCalibration.calib === 'TOO_LENIENT' ? 'selected' : ''}" data-calib="TOO_LENIENT">AI가 너무 후함</button>
         <button type="button" class="btn-ghost calib-btn ${savedCalibration && savedCalibration.calib === 'TOO_STRICT' ? 'selected' : ''}" data-calib="TOO_STRICT">AI가 너무 깐깐함</button>
@@ -1314,6 +1283,11 @@
   }
 
   // Wire UI Events
+  renderThemeToggle();
+  themeToggle.addEventListener('click', toggleTheme);
+  document.getElementById('shortcuts-btn').addEventListener('click', () => shortcutsDialog.showModal());
+  document.getElementById('close-shortcuts-btn').addEventListener('click', () => shortcutsDialog.close());
+  shortcutsDialog.addEventListener('click', (e) => { if (e.target === shortcutsDialog) shortcutsDialog.close(); });
   document.querySelectorAll('.screen-btn').forEach(b => b.addEventListener('click', () => switchScreen(b.dataset.screen)));
   document.getElementById('go-report-btn').addEventListener('click', () => switchScreen('report'));
   document.getElementById('start-interview-btn').addEventListener('click', () => {
@@ -1331,8 +1305,8 @@
   document.getElementById('audit-board-btn').addEventListener('click', auditBoardLive);
   document.getElementById('undo-btn').addEventListener('click', doUndo);
   document.getElementById('redo-btn').addEventListener('click', doRedo);
-  document.getElementById('zoom-in-btn').addEventListener('click', () => { view.scale = Math.min(2.2, view.scale * 1.15); applyViewport(); });
-  document.getElementById('zoom-out-btn').addEventListener('click', () => { view.scale = Math.max(0.45, view.scale * 0.85); applyViewport(); });
+  document.getElementById('zoom-in-btn').addEventListener('click', () => zoomAt(VIEW_W / 2, VIEW_H / 2, 1.15));
+  document.getElementById('zoom-out-btn').addEventListener('click', () => zoomAt(VIEW_W / 2, VIEW_H / 2, 0.85));
   document.getElementById('zoom-reset-btn').addEventListener('click', () => { view = { x: 0, y: 0, scale: 1 }; applyViewport(); });
 
   document.querySelectorAll('.dock-btn[data-mode]').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
